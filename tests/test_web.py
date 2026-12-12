@@ -404,6 +404,31 @@ def test_update_button_starts_and_confirms_through_privileged_helper(tmp_path, m
     assert calls == [{"action": "update"}, {"action": "update-confirm"}]
 
 
+def test_update_status_endpoint_and_ajax_start(tmp_path, monkeypatch):
+    app, client, _, _ = _client(tmp_path)
+    calls = []
+
+    def control(payload):
+        if payload["action"] == "update-status":
+            return {"configured": True, "pending": False, "running": True}
+        calls.append(payload)
+        return {}
+
+    monkeypatch.setattr(app.extensions["gsmgw_gateway"], "security_control", control)
+    status = client.get("/system/update-status")
+    assert status.status_code == 200
+    assert status.get_json()["running"] is True
+
+    response = client.post(
+        "/system",
+        data={"csrf_token": _csrf(client, "/system"), "action": "update"},
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    assert response.status_code == 200
+    assert response.get_json() == {"ok": True}
+    assert calls == [{"action": "update"}]
+
+
 def test_update_button_is_disabled_when_source_not_configured(tmp_path, monkeypatch):
     app, client, _, _ = _client(tmp_path)
     monkeypatch.setattr(app.extensions["gsmgw_gateway"], "security_control",

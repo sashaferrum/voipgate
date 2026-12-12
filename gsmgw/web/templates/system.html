@@ -74,37 +74,34 @@
     {% for name, contents in logs.items() %}
       <details><summary>{{ name }}</summary><pre class="log">{{ contents }}</pre></details>
     {% endfor %}
-    <p class="muted">Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке.</p>
-    <form class="flush-form" method="post">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="action" value="flush">
-      <button class="secondary" type="submit">Сохранить логи и журнал звонков диск</button>
-    </form>
+    <div class="flush-controls">
+      <p class="muted">Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке.</p>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="flush">
+        <button class="secondary" type="submit">Сохранить логи и журнал звонков диск</button>
+      </form>
+    </div>
   </article>
   <article class="card">
     <h2>Обслуживание</h2>
     <h3>Обновление ПО</h3>
-    <p>Системные изменения применяются без автоматического отката. Обновите страницу для проверки состояния.</p>
-    {% if update_state.get("error") %}
-      <p>Служба обновления недоступна: {{ update_state.error }}</p>
-    {% elif not update_state.get("configured") %}
-      <p>Ошибка источника обновлений: {{ update_state.get("configuration_error", "проверьте настройки в README") }}</p>
-    {% endif %}
-    {% if update_state.get("message") %}<p>{{ update_state.message }}</p>{% endif %}
-    {% if update_state.get("revision") %}<p>Версия: <code>{{ update_state.revision }}</code></p>{% endif %}
-    {% if update_state.get("pending") %}
-    <form method="post">
+    <p>Системные изменения применяются без автоматического отката.</p>
+    <div id="update-panel" data-status-url="{{ url_for('web.update_status') }}" data-configured="{{ 'true' if update_state.get('configured') else 'false' }}">
+      <p id="update-message" role="status" aria-live="polite">{{ update_state.get("message", "Состояние проверяется…") }}</p>
+      <p id="update-error" class="notice error" role="alert" {% if not update_state.get("error") and not update_state.get("configuration_error") %}hidden{% endif %}>{{ update_state.get("error") or update_state.get("configuration_error", "") }}</p>
+      <p id="update-revision" {% if not update_state.get("revision") %}hidden{% endif %}>Версия: <code>{{ update_state.get("revision", "") }}</code></p>
+    </div>
+    <form id="update-confirm-form" method="post" {% if not update_state.get("pending") or update_state.get("running") %}hidden{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="update-confirm">
       <button type="submit">Подтвердить обновление</button>
     </form>
-    {% else %}
-    <form method="post">
+    <form id="update-form" method="post" {% if update_state.get("pending") %}hidden{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="update">
-      <button type="submit" {% if not update_state.get("configured") %}disabled{% endif %}>Обновить ПО</button>
+      <button type="submit" {% if not update_state.get("configured") or update_state.get("running") or update_state.get("pending") %}disabled{% endif %}>{% if update_state.get("running") %}Обновление выполняется…{% else %}Обновить ПО{% endif %}</button>
     </form>
-    {% endif %}
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="reboot">
@@ -119,4 +116,5 @@
     </form>
   </article>
 </section>
+<script src="{{ url_for('static', filename='system.js') }}" defer></script>
 {% endblock %}

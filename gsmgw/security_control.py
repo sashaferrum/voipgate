@@ -90,6 +90,18 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
         data = json.loads(result.stdout)
         if not isinstance(data, dict):
             raise RuntimeError("Некорректный ответ службы обновления.")
+        active_state = run([
+            "systemctl", "show", "--property=ActiveState", "--value",
+            "gsmgw-update.service",
+        ]).stdout.strip()
+        if active_state not in {
+            "active", "activating", "deactivating", "reloading",
+            "inactive", "failed",
+        }:
+            raise RuntimeError(f"Неизвестное состояние службы обновления: {active_state or 'пустой ответ'}.")
+        data["running"] = active_state in {
+            "active", "activating", "deactivating", "reloading",
+        }
         return data
     if action == "update":
         run(["/usr/bin/python3", "/usr/local/libexec/gsmgw-updater.py", "check"])

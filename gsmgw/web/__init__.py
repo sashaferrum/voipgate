@@ -24,6 +24,7 @@ from flask import (
     Flask,
     abort,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -772,10 +773,16 @@ def create_app(
             flash(str(exc), "error")
             config = {}
         if request.method == "POST":
+            action = request.form.get("action", "")
+            is_update_request = (
+                request.headers.get("X-Requested-With") == "XMLHttpRequest"
+                and action in {"update", "update-confirm"}
+            )
             if not config:
+                if is_update_request:
+                    return jsonify({"error": "Настройки системы недоступны; операция не выполнена."}), 400
                 flash("Настройки системы недоступны; изменения не применены.", "error")
                 return redirect(url_for("web.system"))
-            action = request.form.get("action", "")
             try:
                 if action == "network":
                     config["sip"].update(
@@ -855,9 +862,13 @@ def create_app(
                     flash("Запрос на выключение отправлен.", "success")
                 elif action == "update":
                     gateway_service.security_control({"action": "update"})
+                    if is_update_request:
+                        return jsonify({"ok": True})
                     flash("Обновление запущено. Дождитесь восстановления веб-интерфейса.", "success")
                 elif action == "update-confirm":
                     gateway_service.security_control({"action": "update-confirm"})
+                    if is_update_request:
+                        return jsonify({"ok": True})
                     flash("Обновление подтверждено.", "success")
                 else:
                     raise GatewayError("Неизвестная операция.")
@@ -868,6 +879,8 @@ def create_app(
                 ValueError,
                 subprocess.TimeoutExpired,
             ) as exc:
+                if is_update_request:
+                    return jsonify({"error": str(exc)}), 400
                 flash(str(exc), "error")
             return redirect(url_for("web.system"))
         try:
@@ -883,6 +896,16 @@ def create_app(
             network_state=gateway_service.network_state(),
             update_state=update_state,
         )
+
+    @web.get("/system/update-status")
+    def update_status() -> Any:
+        try:
+            state = get_gateway().security_control({"action": "update-status"})
+            if not isinstance(state, dict):
+                raise GatewayError("Некорректный ответ службы обновления.")
+            return jsonify(state)
+        except GatewayError as exc:
+            return jsonify({"error": str(exc)}), 503
 
     @web.get("/certificates/ca")
     def download_ca() -> Any:

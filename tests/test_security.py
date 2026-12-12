@@ -1,5 +1,6 @@
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -42,6 +43,24 @@ def test_update_helper_does_not_start_if_check_fails(monkeypatch):
     with pytest.raises(RuntimeError, match="Источник не настроен"):
         security_control.handle({"action": "update"})
     assert len(calls) == 1
+
+
+def test_update_status_reports_if_service_is_running(monkeypatch):
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        stdout = '{"configured": true, "pending": false}' if args[0].endswith("python3") else "activating\n"
+        return SimpleNamespace(stdout=stdout)
+
+    monkeypatch.setattr(security_control, "run", run)
+    state = security_control.handle({"action": "update-status"})
+
+    assert state["running"] is True
+    assert calls[-1] == [
+        "systemctl", "show", "--property=ActiveState", "--value",
+        "gsmgw-update.service",
+    ]
 
 
 def test_physical_interfaces_exclude_wwan_and_quectel_modems(tmp_path, monkeypatch):
