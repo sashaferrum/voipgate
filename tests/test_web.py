@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import os
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import yaml
 import pytest
+import qrcode
 from werkzeug.security import check_password_hash
 
 from gsmgw.core.config import load_config
@@ -204,9 +206,17 @@ def test_login_requires_csrf_and_authentication(tmp_path):
     assert response.status_code == 400
 
 
-def test_create_subscriber_generates_one_time_password_and_persists(tmp_path):
+def test_create_subscriber_generates_one_time_password_and_persists(tmp_path, monkeypatch):
     _, client, config_path, secrets_dir = _client(tmp_path)
     csrf = _csrf(client)
+    payloads = []
+    make_qr = qrcode.make
+
+    def capture_qr(payload, **kwargs):
+        payloads.append(payload)
+        return make_qr(payload, **kwargs)
+
+    monkeypatch.setattr("gsmgw.web.qrcode.make", capture_qr)
 
     response = client.post(
         "/subscribers",
@@ -222,19 +232,58 @@ def test_create_subscriber_generates_one_time_password_and_persists(tmp_path):
     )
 
     assert response.status_code == 302
-    page = client.get("/subscribers").get_data(as_text=True)
+    result = client.get("/subscribers")
+    page = result.get_data(as_text=True)
     password_match = re.search(r'<code id="new-password">([^<]+)</code>', page)
     assert password_match is not None
     password = password_match.group(1)
     assert len(password) >= 20
+    assert payloads == [f"d=localhost;u=1001;p={password};dt=2;op=localhost:5061;"]
+    qr_match = re.search(r'data:image/svg\+xml;base64,([^"]+)', page)
+    assert qr_match is not None
+    assert b"<svg" in base64.b64decode(qr_match.group(1))
+    assert result.headers["Cache-Control"] == "no-store"
     assert "Тестовый абонент" in page
-    assert "new-password" not in client.get("/subscribers").get_data(as_text=True)
+    next_page = client.get("/subscribers").get_data(as_text=True)
+    assert "new-password" not in next_page
+    assert "data:image/svg+xml;base64," not in next_page
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     passwords = yaml.safe_load(
         (secrets_dir / "sip-passwords.yaml").read_text(encoding="utf-8")
     )
     assert config["subscribers"][0]["extension"] == "1001"
     assert passwords == {"1001": password}
+
+
+def test_rotated_password_qr_uses_configured_server_and_port(tmp_path, monkeypatch):
+    _, client, config_path, _ = _client(tmp_path)
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config["sip"]["external_address"] = "sip.example.org"
+    config["sip"]["tls_port"] = 15061
+    config_path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
+    csrf = _csrf(client)
+    client.post("/subscribers", data={
+        "csrf_token": csrf, "action": "create", "extension": "1001",
+        "name": "Абонент", "outgoing": "any", "enabled": "yes",
+    })
+    client.get("/subscribers")
+    payloads = []
+    make_qr = qrcode.make
+
+    def capture_qr(payload, **kwargs):
+        payloads.append(payload)
+        return make_qr(payload, **kwargs)
+
+    monkeypatch.setattr("gsmgw.web.qrcode.make", capture_qr)
+    client.post("/subscribers", data={
+        "csrf_token": csrf, "action": "rotate", "extension": "1001",
+    })
+    page = client.get("/subscribers").get_data(as_text=True)
+    password = re.search(r'<code id="new-password">([^<]+)</code>', page).group(1)
+    assert payloads == [
+        f"d=sip.example.org;u=1001;p={password};dt=2;op=sip.example.org:15061;"
+    ]
+    assert "QR-код настройки Sipnetic" in page
 
 
 def test_number_checker_rejects_blocked_number(tmp_path):

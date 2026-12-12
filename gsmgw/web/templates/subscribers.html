@@ -7,6 +7,13 @@
   <code id="new-password">{{ new_password }}</code>
   <button type="button" class="secondary" id="copy-password">Скопировать</button>
   <span id="copy-result" role="status"></span>
+  {% if qr_image %}
+  <p>Для добавления учётной записи отсканируйте QR-код в Sipnetic. Сервер: {{ qr_server }}.</p>
+  <img src="data:image/svg+xml;base64,{{ qr_image }}" alt="QR-код настройки Sipnetic" width="240" height="240" style="background: white; max-width: 100%; height: auto">
+  <p>QR-код содержит пароль: не показывайте его посторонним. Проверьте адрес сервера.</p>
+  {% else %}
+  <p>Не удалось создать QR-код: параметры SIP-сервера недоступны.</p>
+  {% endif %}
 </div>
 <script>
 document.getElementById('copy-password').addEventListener('click', async () => {

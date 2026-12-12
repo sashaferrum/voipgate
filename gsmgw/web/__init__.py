@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import heapq
 import io
 import json
@@ -17,7 +18,10 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
+import qrcode
+import qrcode.image.svg
 import yaml
 from flask import (
     Blueprint,
@@ -25,6 +29,7 @@ from flask import (
     abort,
     flash,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -183,6 +188,23 @@ def _get_admin_hash(path: Path) -> str:
 
 def generate_sip_password() -> str:
     return "".join(secrets.choice(_PASSWORD_ALPHABET) for _ in range(28))
+
+
+def _sipnetic_qr(server: str, port: int, extension: str, password: str) -> str:
+    # Формат Sipnetic: https://sipnetic.github.io/qr-codes.html
+    proxy = f"[{server}]" if ":" in server else server
+    values = {
+        "d": server,
+        "u": extension,
+        "p": password,
+        "dt": "2",
+        "op": f"{proxy}:{port}",
+    }
+    payload = "".join(f"{key}={value.replace(';', ';;')};" for key, value in values.items())
+    image = qrcode.make(payload, image_factory=qrcode.image.svg.SvgPathImage)
+    output = io.BytesIO()
+    image.save(output)
+    return base64.b64encode(output.getvalue()).decode("ascii")
 
 
 def _valid_imei(value: str) -> bool:
@@ -489,21 +511,31 @@ def create_app(
         return redirect(url_for("web.modems"))
 
     @web.get("/subscribers")
-    def subscribers() -> str:
+    def subscribers() -> Any:
         try:
             config = get_gateway().load_config()
         except (GatewayError, ConfigError) as exc:
             flash(str(exc), "error")
             config = {}
         new_password = session.pop("new_sip_password", None)
-        return render_template(
+        new_extension = session.pop("new_sip_extension", None)
+        sip = config.get("sip", {})
+        qr_server = sip.get("external_address") or urlsplit(request.host_url).hostname
+        qr_image = None
+        if new_password and new_extension and qr_server and sip.get("tls_port"):
+            qr_image = _sipnetic_qr(qr_server, sip["tls_port"], new_extension, new_password)
+        response = make_response(render_template(
             "subscribers.html",
             config=config,
             new_password=new_password,
-            server_address=config.get("sip", {}).get("external_address")
+            qr_image=qr_image,
+            qr_server=qr_server,
+            server_address=sip.get("external_address")
             or "IP-адрес шлюза в локальной сети",
-            tls_port=config.get("sip", {}).get("tls_port", "недоступен"),
-        )
+            tls_port=sip.get("tls_port", "недоступен"),
+        ))
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @web.post("/subscribers")
     def subscribers_post() -> Any:
@@ -562,6 +594,7 @@ def create_app(
             if handle_save(config, passwords):
                 if generated_password is not None:
                     session["new_sip_password"] = generated_password
+                    session["new_sip_extension"] = extension
                 if action == "delete":
                     flash(f"Абонент {extension} удалён.", "success")
         except (GatewayError, ConfigError, OSError) as exc:
