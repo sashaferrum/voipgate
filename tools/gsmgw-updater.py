@@ -245,6 +245,14 @@ def source(fd: int) -> tuple[str, str]:
     return url, branch
 
 
+def current_boot_id() -> str | None:
+    try:
+        value = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+    except OSError:
+        return None
+    return value if re.fullmatch(r"[a-fA-F0-9-]{36}", value) else None
+
+
 def verify_guard() -> None:
     pairs = [(INSTALL / "tools/gsmgw-updater.py", LIBEXEC)]
     for name in ("gsmgw-update.service", "gsmgw-update-recover.service",
@@ -677,7 +685,7 @@ def apply(fd: int) -> None:
     write_json(fd, HOST_BACKUP, host_backup)
     command(["systemctl", "stop", "gsmgw-update-rollback.service"])
     command(["systemctl", "restart", TIMER])
-    transaction = {"previous": old, "candidate": release_name}
+    transaction = {"previous": old, "candidate": release_name, "revision": revision}
     write_json(fd, PENDING, transaction)
     try:
         write_json(fd, STATUS, {"message": "Применение обновления; дождитесь проверки служб.", "pending": True})
@@ -708,9 +716,15 @@ def apply(fd: int) -> None:
         restart()
         health()
         if risky:
-            write_json(fd, STATUS, {"message": "Обновление применено без автоматического отката системных изменений. "
-                                            "Некоторые настройки вступят в силу после перезагрузки.",
-                                    "pending": False, "revision": revision, "previous": old})
+            boot_id = current_boot_id()
+            write_json(fd, STATUS, {
+                "message": "Обновление применено.",
+                "pending": False,
+                "revision": revision,
+                "previous": old,
+                "reboot_required": boot_id is not None,
+                "boot_id": boot_id,
+            })
         else:
             command(["systemctl", "restart", TIMER])
             write_json(fd, STATUS, {"message": "Подтвердите обновление в течение 15 минут.", "pending": True, "revision": revision})
@@ -736,16 +750,28 @@ def main() -> int:
             result = read_json(fd, STATUS)
             result["pending"] = bool(read_json(fd, PENDING))
             message = result.get("message")
+            boot_id = current_boot_id()
+            result["reboot_required"] = bool(
+                result.get("reboot_required")
+                and result.get("boot_id")
+                and result["boot_id"] == boot_id
+            )
             if not result["pending"] and isinstance(message, str):
                 for prefix in ("Обновление подтверждено", "Обновление применено"):
                     if message.startswith(prefix):
                         modified = os.stat(STATUS, dir_fd=fd, follow_symlinks=False).st_mtime
-                        date = time.strftime("%y-%m-%d / %H:%M:%S", time.localtime(modified))
-                        result["message"] = f"Успешное обновление {date}{message[len(prefix):]}"
+                        date = time.strftime("%y-%m-%d  /  %H:%M:%S", time.localtime(modified))
+                        suffix = message[len(prefix):] if prefix == "Обновление подтверждено" else ""
+                        result["message"] = f"Успешное обновление {date}{suffix}"
+                        if result["reboot_required"]:
+                            result["message"] += " - Требуется перезагрузка"
                         break
             try:
-                source(fd)
+                repository_url, _ = source(fd)
                 result["configured"] = True
+                revision = result.get("revision")
+                if isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{40,64}", revision):
+                    result["commit_url"] = repository_url.removesuffix(".git") + "/commit/" + revision
             except UpdateError as exc:
                 result["configured"] = False
                 result["configuration_error"] = str(exc)
@@ -780,7 +806,12 @@ def main() -> int:
                 except OSError as exc:
                     message += f" Не удалось удалить старые версии: {exc}"
                     print(message, file=sys.stderr)
-                write_json(fd, STATUS, {"message": message, "pending": False, "previous": previous})
+                write_json(fd, STATUS, {
+                    "message": message,
+                    "pending": False,
+                    "previous": previous,
+                    "revision": pending.get("revision"),
+                })
     except (OSError, UpdateError, ValueError, json.JSONDecodeError) as exc:
         print(f"gsmgw-update: {exc}", file=sys.stderr)
         if fd is not None and args.action == "apply":

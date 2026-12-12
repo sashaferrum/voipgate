@@ -404,7 +404,7 @@ def test_update_button_starts_and_confirms_through_privileged_helper(tmp_path, m
     assert calls == [{"action": "update"}, {"action": "update-confirm"}]
 
 
-def test_update_status_endpoint_and_ajax_start(tmp_path, monkeypatch):
+def test_update_status_and_action_endpoints_return_json(tmp_path, monkeypatch):
     app, client, _, _ = _client(tmp_path)
     calls = []
 
@@ -420,13 +420,28 @@ def test_update_status_endpoint_and_ajax_start(tmp_path, monkeypatch):
     assert status.get_json()["running"] is True
 
     response = client.post(
-        "/system",
+        "/system/update-action",
         data={"csrf_token": _csrf(client, "/system"), "action": "update"},
-        headers={"X-Requested-With": "XMLHttpRequest"},
     )
     assert response.status_code == 200
     assert response.get_json() == {"ok": True}
     assert calls == [{"action": "update"}]
+
+
+def test_update_action_endpoint_reports_errors_as_json(tmp_path, monkeypatch):
+    app, client, _, _ = _client(tmp_path)
+
+    def fail(_payload):
+        raise GatewayError("Источник обновлений не настроен.")
+
+    monkeypatch.setattr(app.extensions["gsmgw_gateway"], "security_control", fail)
+    response = client.post(
+        "/system/update-action",
+        data={"csrf_token": _csrf(client, "/system"), "action": "update"},
+    )
+
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "Источник обновлений не настроен."}
 
 
 def test_update_button_is_disabled_when_source_not_configured(tmp_path, monkeypatch):
@@ -441,12 +456,19 @@ def test_update_button_is_disabled_when_source_not_configured(tmp_path, monkeypa
 
 def test_system_page_shows_update_success_date(tmp_path, monkeypatch):
     app, client, _, _ = _client(tmp_path)
+    revision = "5f4dac41c668492f4502b62d8ab2ac0b1dad2fdb"
     monkeypatch.setattr(
         app.extensions["gsmgw_gateway"], "security_control",
         lambda _payload: {"configured": True, "pending": False,
-                          "message": "Успешное обновление 26-12-12 / 20:41:13."},
+                          "message": "Успешное обновление 26-12-12  /  20:41:13",
+                          "revision": revision,
+                          "commit_url": f"https://github.com/sashaferrum/voipgate/commit/{revision}"},
     )
-    assert "Успешное обновление 26-12-12 / 20:41:13." in client.get("/system").get_data(as_text=True)
+    page = client.get("/system").get_data(as_text=True)
+    assert "Успешное обновление 26-12-12  /  20:41:13" in page
+    assert f'href="https://github.com/sashaferrum/voipgate/commit/{revision}"' in page
+    assert f">{revision}</a>" in page
+    assert "Системные изменения применяются без автоматического отката." not in page
 
 
 def test_backup_restores_hardware_and_administrator(tmp_path):

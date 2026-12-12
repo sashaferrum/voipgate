@@ -20,36 +20,63 @@ spec.loader.exec_module(updater)
 
 
 class StatusTests(unittest.TestCase):
-    def status(self, message, *, pending=False):
+    def status_state(self, message, *, pending=False, details=None, boot_id=None):
         output = io.StringIO()
         def read(_fd, name):
             if name == updater.STATUS:
-                return {"message": message}
+                return {"message": message, **(details or {})}
             return {"previous": "old"} if pending else {}
 
         with patch.object(updater.sys, "argv", ["gsmgw-updater.py", "status"]), \
              patch.object(updater, "directory", return_value=42), \
              patch.object(updater, "read_json", side_effect=read), \
-             patch.object(updater, "source"), \
+             patch.object(updater, "source", return_value=("https://github.com/example/repo.git", "main")), \
+             patch.object(updater, "current_boot_id", return_value=boot_id), \
              patch.object(updater.os, "close"), \
              patch.object(updater.os, "stat", return_value=SimpleNamespace(st_mtime=123456)), \
              patch.object(updater.time, "localtime", return_value=time.struct_time(
                  (2026, 12, 12, 20, 41, 13, 5, 346, -1))), \
              redirect_stdout(output):
             self.assertEqual(updater.main(), 0)
-        return json.loads(output.getvalue())["message"]
+        return json.loads(output.getvalue())
+
+    def status(self, message, *, pending=False):
+        return self.status_state(message, pending=pending)["message"]
 
     def test_confirmed_status_contains_date_and_preserves_warning(self):
         self.assertEqual(
             self.status("Обновление подтверждено. Не удалось удалить старые версии."),
-            "Успешное обновление 26-12-12 / 20:41:13. Не удалось удалить старые версии.",
+            "Успешное обновление 26-12-12  /  20:41:13. Не удалось удалить старые версии.",
         )
 
-    def test_system_update_preserves_warning(self):
-        self.assertEqual(
-            self.status("Обновление применено без автоматического отката системных изменений."),
-            "Успешное обновление 26-12-12 / 20:41:13 без автоматического отката системных изменений.",
+    def test_system_update_shows_reboot_until_boot_id_changes(self):
+        revision = "a" * 40
+        details = {
+            "revision": revision,
+            "reboot_required": True,
+            "boot_id": "boot-before-update",
+        }
+        updated = self.status_state(
+            "Обновление применено.",
+            details=details,
+            boot_id="boot-before-update",
         )
+        self.assertEqual(
+            updated["message"],
+            "Успешное обновление 26-12-12  /  20:41:13 - Требуется перезагрузка",
+        )
+        self.assertEqual(
+            updated["commit_url"],
+            f"https://github.com/example/repo/commit/{revision}",
+        )
+
+        after_reboot = self.status_state(
+            "Обновление применено.",
+            details=details,
+            boot_id="boot-after-restart",
+        )
+        self.assertFalse(after_reboot["reboot_required"])
+        self.assertEqual(after_reboot["message"], "Успешное обновление 26-12-12  /  20:41:13")
 
     def test_pending_or_failed_status_is_not_success(self):
         self.assertEqual(self.status("Обновление подтверждено.", pending=True), "Обновление подтверждено.")

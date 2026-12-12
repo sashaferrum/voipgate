@@ -774,13 +774,7 @@ def create_app(
             config = {}
         if request.method == "POST":
             action = request.form.get("action", "")
-            is_update_request = (
-                request.headers.get("X-Requested-With") == "XMLHttpRequest"
-                and action in {"update", "update-confirm"}
-            )
             if not config:
-                if is_update_request:
-                    return jsonify({"error": "Настройки системы недоступны; операция не выполнена."}), 400
                 flash("Настройки системы недоступны; изменения не применены.", "error")
                 return redirect(url_for("web.system"))
             try:
@@ -862,13 +856,9 @@ def create_app(
                     flash("Запрос на выключение отправлен.", "success")
                 elif action == "update":
                     gateway_service.security_control({"action": "update"})
-                    if is_update_request:
-                        return jsonify({"ok": True})
                     flash("Обновление запущено. Дождитесь восстановления веб-интерфейса.", "success")
                 elif action == "update-confirm":
                     gateway_service.security_control({"action": "update-confirm"})
-                    if is_update_request:
-                        return jsonify({"ok": True})
                     flash("Обновление подтверждено.", "success")
                 else:
                     raise GatewayError("Неизвестная операция.")
@@ -879,8 +869,6 @@ def create_app(
                 ValueError,
                 subprocess.TimeoutExpired,
             ) as exc:
-                if is_update_request:
-                    return jsonify({"error": str(exc)}), 400
                 flash(str(exc), "error")
             return redirect(url_for("web.system"))
         try:
@@ -906,6 +894,17 @@ def create_app(
             return jsonify(state)
         except GatewayError as exc:
             return jsonify({"error": str(exc)}), 503
+
+    @web.post("/system/update-action")
+    def update_action() -> Any:
+        action = request.form.get("action", "")
+        if action not in {"update", "update-confirm"}:
+            return jsonify({"error": "Неизвестная операция обновления."}), 400
+        try:
+            get_gateway().security_control({"action": action})
+            return jsonify({"ok": True})
+        except GatewayError as exc:
+            return jsonify({"error": str(exc)}), 400
 
     @web.get("/certificates/ca")
     def download_ca() -> Any:

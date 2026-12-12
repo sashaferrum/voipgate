@@ -7,6 +7,9 @@
   const message = document.getElementById("update-message");
   const error = document.getElementById("update-error");
   const revision = document.getElementById("update-revision");
+  const revisionLabel = document.getElementById("update-revision-label");
+  const commitLink = document.getElementById("update-commit-link");
+  const revisionFallback = document.getElementById("update-revision-fallback");
   const updateButton = updateForm.querySelector("button");
   let configured = panel.dataset.configured === "true";
   let refreshing = false;
@@ -17,6 +20,23 @@
   function showError(text) {
     error.textContent = text;
     error.hidden = !text;
+  }
+
+  async function readJson(response) {
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      if (response.redirected) {
+        throw new Error("Сеанс завершён. Войдите в систему и повторите действие.");
+      }
+      throw new Error(
+        `Сервер вернул неожиданный ответ вместо JSON (HTTP ${response.status}).`,
+      );
+    }
+    try {
+      return await response.json();
+    } catch {
+      throw new Error("Сервер вернул некорректный JSON.");
+    }
   }
 
   function renderState(state) {
@@ -36,7 +56,27 @@
     const stateError = state.error || state.configuration_error || "";
     showError(stateError);
     if (state.revision) {
-      revision.querySelector("code").textContent = state.revision;
+      revisionFallback.textContent = state.revision;
+      let commitUrl = "";
+      try {
+        const parsedUrl = new URL(state.commit_url);
+        if (parsedUrl.protocol === "https:" && parsedUrl.hostname === "github.com") {
+          commitUrl = parsedUrl.href;
+        }
+      } catch {
+        commitUrl = "";
+      }
+      if (commitUrl) {
+        commitLink.href = commitUrl;
+        commitLink.textContent = state.revision;
+        commitLink.hidden = false;
+        revisionFallback.hidden = true;
+        revisionLabel.textContent = "Коммит на GitHub:";
+      } else {
+        commitLink.hidden = true;
+        revisionFallback.hidden = false;
+        revisionLabel.textContent = "Коммит:";
+      }
       revision.hidden = false;
     } else {
       revision.hidden = true;
@@ -60,7 +100,7 @@
         cache: "no-store",
         credentials: "same-origin",
       });
-      const state = await response.json();
+      const state = await readJson(response);
       if (!response.ok) throw new Error(state.error || "Не удалось получить состояние обновления.");
       renderState(state);
     } catch (requestError) {
@@ -85,17 +125,17 @@
         : "Подтверждение обновления…";
       showError("");
       try {
-        const response = await fetch(form.action, {
+        const response = await fetch(panel.dataset.actionUrl, {
           method: "POST",
           body: new FormData(form),
           credentials: "same-origin",
-          headers: { "X-Requested-With": "XMLHttpRequest" },
         });
-        const result = await response.json();
+        const result = await readJson(response);
         if (!response.ok) throw new Error(result.error || "Операция обновления не выполнена.");
         await refreshStatus();
       } catch (requestError) {
         updateSubmitted = false;
+        message.textContent = "Не удалось выполнить операцию обновления.";
         showError(requestError.message);
         button.disabled = false;
       }
