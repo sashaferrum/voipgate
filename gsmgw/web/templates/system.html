@@ -74,6 +74,12 @@
     {% for name, contents in logs.items() %}
       <details><summary>{{ name }}</summary><pre class="log">{{ contents }}</pre></details>
     {% endfor %}
+    <p class="muted">Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке.</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="flush">
+      <button class="secondary" type="submit">Сохранить логи и журнал звонков диск</button>
+    </form>
   </article>
   <article class="card">
     <h2>Обслуживание</h2>
@@ -99,11 +105,6 @@
       <button type="submit" {% if not update_state.get("configured") %}disabled{% endif %}>Обновить ПО</button>
     </form>
     {% endif %}
-    <form method="post">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="action" value="flush">
-      <button class="secondary" type="submit">Сбросить логи и CDR на карту</button>
-    </form>
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="reboot">

@@ -314,6 +314,19 @@ def test_shutdown_requires_confirmation_and_uses_privileged_helper(tmp_path, mon
     assert calls == [{"action": "shutdown"}]
 
 
+def test_system_page_places_flush_button_in_ram_logs_card(tmp_path):
+    _, client, _, _ = _client(tmp_path)
+    page = client.get("/system").get_data(as_text=True)
+    logs_card = page.split('<h2>Журналы в RAM</h2>', 1)[1].split("</article>", 1)[0]
+    maintenance_card = page.split('<h2>Обслуживание</h2>', 1)[1]
+
+    note = "Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке."
+    button = "Сохранить логи и журнал звонков диск"
+    assert logs_card.index(note) < logs_card.index(button)
+    assert 'name="action" value="flush"' in logs_card
+    assert button not in maintenance_card
+
+
 def test_shutdown_reports_helper_errors(tmp_path, monkeypatch):
     app, client, _, _ = _client(tmp_path)
     def fail(_payload):
@@ -357,6 +370,16 @@ def test_update_button_is_disabled_when_source_not_configured(tmp_path, monkeypa
     page = client.get("/system").get_data(as_text=True)
     assert "Некорректная ветка." in page
     assert 'disabled>Обновить ПО</button>' in page
+
+
+def test_system_page_shows_update_success_date(tmp_path, monkeypatch):
+    app, client, _, _ = _client(tmp_path)
+    monkeypatch.setattr(
+        app.extensions["gsmgw_gateway"], "security_control",
+        lambda _payload: {"configured": True, "pending": False,
+                          "message": "Успешное обновление 26-12-12 / 20:41:13."},
+    )
+    assert "Успешное обновление 26-12-12 / 20:41:13." in client.get("/system").get_data(as_text=True)
 
 
 def test_backup_restores_hardware_and_administrator(tmp_path):

@@ -1,9 +1,13 @@
 import importlib.util
+import io
+import json
 import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -13,6 +17,43 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("gsmgw_updater", ROOT / "tools" / "gsmgw-updater.py")
 updater = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(updater)
+
+
+class StatusTests(unittest.TestCase):
+    def status(self, message, *, pending=False):
+        output = io.StringIO()
+        def read(_fd, name):
+            if name == updater.STATUS:
+                return {"message": message}
+            return {"previous": "old"} if pending else {}
+
+        with patch.object(updater.sys, "argv", ["gsmgw-updater.py", "status"]), \
+             patch.object(updater, "directory", return_value=42), \
+             patch.object(updater, "read_json", side_effect=read), \
+             patch.object(updater, "source"), \
+             patch.object(updater.os, "close"), \
+             patch.object(updater.os, "stat", return_value=SimpleNamespace(st_mtime=123456)), \
+             patch.object(updater.time, "localtime", return_value=time.struct_time(
+                 (2026, 12, 12, 20, 41, 13, 5, 346, -1))), \
+             redirect_stdout(output):
+            self.assertEqual(updater.main(), 0)
+        return json.loads(output.getvalue())["message"]
+
+    def test_confirmed_status_contains_date_and_preserves_warning(self):
+        self.assertEqual(
+            self.status("Обновление подтверждено. Не удалось удалить старые версии."),
+            "Успешное обновление 26-12-12 / 20:41:13. Не удалось удалить старые версии.",
+        )
+
+    def test_system_update_preserves_warning(self):
+        self.assertEqual(
+            self.status("Обновление применено без автоматического отката системных изменений."),
+            "Успешное обновление 26-12-12 / 20:41:13 без автоматического отката системных изменений.",
+        )
+
+    def test_pending_or_failed_status_is_not_success(self):
+        self.assertEqual(self.status("Обновление подтверждено.", pending=True), "Обновление подтверждено.")
+        self.assertEqual(self.status("Ошибка обновления: ошибка."), "Ошибка обновления: ошибка.")
 
 
 class SourceTests(unittest.TestCase):

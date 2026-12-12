@@ -735,6 +735,14 @@ def main() -> int:
         if args.action == "status":
             result = read_json(fd, STATUS)
             result["pending"] = bool(read_json(fd, PENDING))
+            message = result.get("message")
+            if not result["pending"] and isinstance(message, str):
+                for prefix in ("Обновление подтверждено", "Обновление применено"):
+                    if message.startswith(prefix):
+                        modified = os.stat(STATUS, dir_fd=fd, follow_symlinks=False).st_mtime
+                        date = time.strftime("%y-%m-%d / %H:%M:%S", time.localtime(modified))
+                        result["message"] = f"Успешное обновление {date}{message[len(prefix):]}"
+                        break
             try:
                 source(fd)
                 result["configured"] = True
