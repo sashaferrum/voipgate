@@ -1,0 +1,10 @@
+[Unit]
+Description=Roll back unconfirmed GSM gateway update
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/gsmgw-updater.py rollback
+TimeoutStartSec=600
+Restart=on-failure
+RestartSec=30
+UMask=0077

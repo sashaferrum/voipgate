@@ -1,0 +1,12 @@
+[Unit]
+Description=Volatile system logs
+Before=local-fs.target
+
+[Mount]
+What=tmpfs
+Where=/var/log
+Type=tmpfs
+Options=mode=0755,size=40M,nosuid,nodev,noexec
+
+[Install]
+WantedBy=local-fs.target

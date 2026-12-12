@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Вход · GSM-VoIP шлюз{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Вход администратора</h1>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Пароль администратора
+      <input type="password" name="password" required autocomplete="current-password" autofocus>
+    </label>
+    <button type="submit">Войти</button>
+  </form>
+</section>
+{% endblock %}

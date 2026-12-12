@@ -1,0 +1,7 @@
+[Unit]
+Description=Rollback timer for GSM gateway update
+
+[Timer]
+OnActiveSec=15min
+Unit=gsmgw-update-rollback.service
+AccuracySec=1s

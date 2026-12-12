@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically check GSM gateway log and CDR buffers
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=10min
+Unit=gsmgw-flush.service
+
+[Install]
+WantedBy=timers.target

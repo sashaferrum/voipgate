@@ -1,0 +1,24 @@
+[Unit]
+Description=Prepare GSM gateway network routes before systemd-networkd
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-networkd.service
+RequiresMountsFor=/data/gsmgw
+
+[Service]
+Type=oneshot
+User=root
+Group=asterisk
+WorkingDirectory=/opt/gsmgw
+ExecStart=/opt/gsmgw/venv/bin/python -m gsmgw.network_apply prepare
+RuntimeDirectory=gsmgw
+RuntimeDirectoryMode=0770
+RuntimeDirectoryPreserve=yes
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/run/gsmgw /run/systemd/network
+
+[Install]
+WantedBy=systemd-networkd.service

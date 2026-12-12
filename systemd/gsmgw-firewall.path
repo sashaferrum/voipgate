@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch GSM gateway firewall settings
+
+[Path]
+PathChanged=/data/gsmgw/config.yaml
+Unit=gsmgw-firewall.service
+
+[Install]
+WantedBy=multi-user.target

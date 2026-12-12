@@ -1,0 +1,10 @@
+[Unit]
+Description=Update GSM gateway application
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/gsmgw-updater.py apply
+TimeoutStartSec=1200
+UMask=0077

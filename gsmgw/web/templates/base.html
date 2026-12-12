@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}GSM-VoIP шлюз{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('web.status') }}">GSM-VoIP шлюз</a>
+    {% if session.get('admin') %}
+    <nav>
+      <a href="{{ url_for('web.status') }}">Статус</a>
+      <a href="{{ url_for('web.subscribers') }}">Абоненты</a>
+      <a href="{{ url_for('web.incoming') }}">Входящие</a>
+      <a href="{{ url_for('web.cdr') }}">Журнал звонков</a>
+      <a href="{{ url_for('web.routing') }}">Правила набора</a>
+      <a href="{{ url_for('web.modems') }}">Модемы</a>
+      <a href="{{ url_for('web.security_settings') }}">Безопасность</a>
+      <a href="{{ url_for('web.system') }}">Система</a>
+    </nav>
+    <form method="post" action="{{ url_for('web.logout') }}" class="logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="link-button" type="submit">Выйти</button>
+    </form>
+    {% endif %}
+  </header>
+  <main>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+      <div class="notice {{ category }}">{{ message }}</div>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer>GSM-VoIP шлюз · локальный интерфейс администратора</footer>
+</body>
+</html>

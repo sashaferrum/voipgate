@@ -1,0 +1,13 @@
+[Unit]
+Description=GSM gateway security control request
+
+[Service]
+User=root
+WorkingDirectory=/opt/gsmgw
+ExecStart=/opt/gsmgw/venv/bin/python -m gsmgw.security_control
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

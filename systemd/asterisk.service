@@ -1,0 +1,25 @@
+[Unit]
+Description=Asterisk GSM-VoIP gateway
+After=network.target gsmgw-watchdog.service gsmgw-configgen.service
+Requires=gsmgw-watchdog.service gsmgw-configgen.service
+
+[Service]
+Type=simple
+User=asterisk
+Group=asterisk
+SupplementaryGroups=dialout audio
+WorkingDirectory=/opt/gsmgw
+ExecStartPre=/usr/bin/test -r /run/gsmgw/asterisk/asterisk.conf
+ExecStartPre=/usr/bin/test -r /run/gsmgw/asterisk/pjsip.conf
+ExecStart=/usr/sbin/asterisk -f -C /run/gsmgw/asterisk/asterisk.conf
+RuntimeDirectory=asterisk
+RuntimeDirectoryMode=0750
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=8192
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

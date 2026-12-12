@@ -1,0 +1,219 @@
+{% extends "base.html" %}
+{% block title %}Статус · GSM-VoIP шлюз{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>Статус шлюза</h1><p>Обновление данных каждые 3 секунды.</p></div>
+</div>
+<div id="status-refresh-error" class="notice warning" role="status" hidden>
+  <span></span> <a href="{{ url_for('web.login', next=url_for('web.status')) }}" hidden>Войти снова</a>
+</div>
+<div id="status-content" data-status-error="{{ 'true' if status.error else 'false' }}"
+     data-refresh-url="{{ url_for('web.status') }}" data-login-url="{{ url_for('web.login') }}">
+{% if status.error %}
+  <div class="notice error" data-live="status-error">{{ status.error }}</div>
+{% else %}
+<section class="grid two">
+  {% for modem, details in status.modems.items() %}
+  <article class="card">
+    <h2>{{ "Модем 1" if modem == "modem1" else "Модем 2" }}</h2>
+    <dl class="status-details">
+      <dt>Питание</dt><dd data-live="{{ modem }}-power">{{ details.power }}</dd>
+      <dt>Состояние</dt><dd data-live="{{ modem }}-state">{{ details.call_state }}</dd>
+      <dt>Регистрация</dt><dd data-live="{{ modem }}-registration">{{ details.registration }}</dd>
+      <dt>Тип сети</dt><dd data-live="{{ modem }}-network">{{ details.network }}</dd>
+      <dt>Сигнал</dt>
+      <dd data-live="{{ modem }}-signal">
+        {% if details.signal_level %}
+          <span class="signal-meter" role="img" aria-label="Уровень сигнала: {{ details.signal_level }} из 5">
+            {% for step in range(1, 6) %}
+              <span class="{{ 'filled' if step <= details.signal_level else '' }}"></span>
+            {% endfor %}
+          </span>
+        {% else %}
+          <span class="muted">нет данных</span>
+        {% endif %}
+      </dd>
+    </dl>
+  </article>
+  {% endfor %}
+</section>
+<section class="grid two">
+  <article class="card">
+    <h2>Wifi</h2>
+    <dl class="status-details">
+      <dt>Состояние</dt><dd data-live="wifi-state">{{ status.network.wifi.state }}</dd>
+      <dt>Сигнал</dt>
+      <dd data-live="wifi-signal">
+        {% if status.network.wifi.signal_level is not none %}
+          <span class="signal-meter" role="img" aria-label="Уровень сигнала: {{ status.network.wifi.signal_level }} из 5">
+            {% for step in range(1, 6) %}
+              <span class="{{ 'filled' if step <= status.network.wifi.signal_level else '' }}"></span>
+            {% endfor %}
+          </span>
+        {% else %}
+          <span class="muted">нет данных</span>
+        {% endif %}
+      </dd>
+      <dt>Имя сети</dt><dd data-live="wifi-ssid">{{ status.network.wifi.ssid }}</dd>
+      <dt>IP-адрес</dt><dd data-live="wifi-ip">{{ status.network.wifi.ip }}</dd>
+    </dl>
+  </article>
+  <article class="card">
+    <h2>Ethernet 0</h2>
+    <dl class="status-details">
+      <dt>Соединение</dt><dd data-live="ethernet-link">{{ status.network.ethernet.link }}</dd>
+      <dt>IP-адрес</dt><dd data-live="ethernet-ip">{{ status.network.ethernet.ip }}</dd>
+    </dl>
+  </article>
+</section>
+<section class="grid two">
+  <article class="card">
+    <h2>Система</h2>
+    <dl class="system-details">
+      <dt>Время работы</dt><dd data-live="system-uptime">{{ status.system.uptime }}</dd>
+      <dt>Нагрузка CPU</dt><dd data-live="system-cpu">{{ status.system.cpu_load }}</dd>
+      <dt>Память</dt><dd data-live="system-memory">{{ status.system.memory }}</dd>
+      <dt>Температура</dt><dd data-live="system-temperature">{{ status.system.temperature }}</dd>
+      <dt>Логи → SD</dt><dd data-live="system-last-flush">{{ status.system.last_flush }}</dd>
+      <dt>Каналы</dt><dd data-live="asterisk-channels">{{ status.asterisk_metrics.channels }}</dd>
+      <dt>Вызовы сейчас</dt><dd data-live="asterisk-calls">{{ status.asterisk_metrics.calls }}</dd>
+      <dt>Вызовы всего</dt><dd data-live="asterisk-processed">{{ status.asterisk_metrics.processed }}</dd>
+    </dl>
+    <div data-live="asterisk-errors">
+    {% for error in status.asterisk_errors %}
+      <div class="notice error">{{ error }}</div>
+    {% endfor %}
+    </div>
+  </article>
+  <article class="card">
+    <h2>Watchdog</h2>
+    <div class="table-wrap">
+      <table class="compact-table">
+        <thead><tr><th>Узел</th><th>Статус</th></tr></thead>
+        <tbody data-live="watchdog-rows">
+          {% for node in status.watchdog_rows %}
+          <tr>
+            <td>{{ node.name }}</td>
+            <td>
+              <span class="status-pill {% if node.status == 'ОК' %}status-ok{% elif node.status == 'Тревога' %}status-alarm{% elif node.status == 'Восстановление' %}status-recovery{% elif node.status == 'Отказ' %}status-failure{% else %}status-neutral{% endif %}">
+                {{ node.status }}
+              </span>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div data-live="watchdog-alerts">
+    {% if status.watchdog.recovery and status.watchdog.recovery.degraded %}
+      <div class="notice error">Деградированный режим: {{ status.watchdog.recovery.degraded }}</div>
+    {% endif %}
+    {% if status.watchdog.recovery and status.watchdog.recovery.feeding is sameas false %}
+      <div class="notice error">Кормление аппаратного watchdog остановлено.</div>
+    {% endif %}
+    </div>
+  </article>
+</section>
+<section class="grid two">
+  <article class="card subscriber-status">
+    <h2>Зарегистрированные абоненты</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Логин</th><th>Имя</th><th>Статус</th></tr></thead>
+        <tbody data-live="subscribers">
+          {% for subscriber in status.subscribers %}
+          <tr>
+            <td>{{ subscriber.extension }}</td>
+            <td>{{ subscriber.name }}</td>
+            <td>{{ subscriber.state }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="3" class="muted">Абоненты не настроены.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+</section>
+{% endif %}
+</div>
+<script>
+  (function () {
+    const content = document.getElementById("status-content");
+    const warning = document.getElementById("status-refresh-error");
+    const message = warning.querySelector("span");
+    const login = warning.querySelector("a");
+    const refreshInterval = 3000;
+
+    function showWarning(text, loginRequired) {
+      message.textContent = text;
+      login.hidden = !loginRequired;
+      warning.hidden = false;
+    }
+
+    function applyStatus(next) {
+      if (content.dataset.statusError !== next.dataset.statusError) {
+        content.replaceChildren(...Array.from(next.childNodes, node => document.importNode(node, true)));
+        content.dataset.statusError = next.dataset.statusError;
+        return;
+      }
+
+      const currentItems = Array.from(content.querySelectorAll("[data-live]"));
+      const nextItems = Array.from(next.querySelectorAll("[data-live]"));
+      const updates = new Map(nextItems.map(node => [node.dataset.live, node]));
+      if (updates.size !== nextItems.length ||
+          new Set(currentItems.map(node => node.dataset.live)).size !== currentItems.length ||
+          currentItems.length !== nextItems.length ||
+          currentItems.some(node => !updates.has(node.dataset.live))) {
+        throw new Error("Структура страницы статуса изменилась");
+      }
+      for (const node of currentItems) {
+        const update = updates.get(node.dataset.live);
+        if (node.innerHTML !== update.innerHTML) {
+          node.replaceChildren(...Array.from(update.childNodes, child => document.importNode(child, true)));
+        }
+      }
+    }
+
+    async function refreshStatus() {
+      const started = performance.now();
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 30000);
+      let loginRequired = false;
+      try {
+        const response = await fetch(content.dataset.refreshUrl, {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: controller.signal
+        });
+        loginRequired = response.status === 401 ||
+          (response.redirected && new URL(response.url).pathname === content.dataset.loginUrl);
+        if (loginRequired) {
+          showWarning("Сеанс завершён. Войдите снова.", true);
+          return;
+        }
+        if (!response.ok) {
+          throw new Error("HTTP " + response.status);
+        }
+        const html = await response.text();
+        const next = new DOMParser().parseFromString(html, "text/html").getElementById("status-content");
+        if (!next) {
+          throw new Error("Страница статуса не найдена в ответе");
+        }
+        applyStatus(next);
+        warning.hidden = true;
+      } catch (error) {
+        console.warn("Не удалось обновить статус:", error);
+        showWarning("Не удалось обновить данные. Повторяем попытку.", false);
+      } finally {
+        window.clearTimeout(timeout);
+        if (!loginRequired) {
+          window.setTimeout(refreshStatus, Math.max(0, refreshInterval - (performance.now() - started)));
+        }
+      }
+    }
+
+    window.setTimeout(refreshStatus, refreshInterval);
+  }());
+</script>
+{% endblock %}

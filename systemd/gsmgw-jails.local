@@ -1,0 +1,34 @@
+# Managed by gsmgw.
+[sshd]
+enabled = true
+backend = systemd
+bantime = 10m
+findtime = 10m
+maxretry = 5
+bantime.increment = true
+bantime.maxtime = 1w
+banaction = iptables-allports
+usedns = no
+
+[asterisk]
+enabled = true
+backend = systemd
+bantime = 10m
+findtime = 10m
+maxretry = 5
+bantime.increment = true
+bantime.maxtime = 1w
+banaction = iptables-allports
+usedns = no
+
+[gsmgw-tls]
+enabled = true
+filter = gsmgw-tls
+backend = systemd
+bantime = 10m
+findtime = 10m
+maxretry = 5
+bantime.increment = true
+bantime.maxtime = 1w
+banaction = iptables-allports
+usedns = no

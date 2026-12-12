@@ -1,0 +1,21 @@
+[Unit]
+Description=GSM gateway watchdog and modem power
+After=local-fs.target
+Before=asterisk.service
+
+[Service]
+Type=notify
+Group=asterisk
+WorkingDirectory=/opt/gsmgw
+Environment=GSMGW_CONTROL_GROUP=asterisk
+ExecStart=/usr/bin/python3 -m gsmgw.watchdog
+Restart=always
+RestartSec=5
+Nice=-5
+MemoryMax=64M
+RuntimeDirectory=gsmgw
+RuntimeDirectoryMode=0770
+RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}Модемы · GSM-VoIP шлюз{% endblock %}
+{% block content %}
+<h1>Модемы</h1>
+<div class="notice warning">Операции с радио и питанием могут прервать звонок. Изменение IMEI может нарушать закон и условия оператора.</div>
+<div id="modem-refresh-error" class="notice warning" role="status" hidden>
+  <span></span> <a href="{{ url_for('web.login', next=url_for('web.modems')) }}" hidden>Войти снова</a>
+</div>
+<section id="modem-content" class="grid two" data-refresh-ok="{{ 'true' if status.modem_raw is defined else 'false' }}"
+         data-refresh-url="{{ url_for('web.modems') }}" data-login-url="{{ url_for('web.login') }}">
+{% for modem in ("modem1", "modem2") %}
+  {% set settings = config.get("modems", {}).get(modem, {}) %}
+  <article class="card">
+    <h2>{{ modem }}</h2>
+    <p><strong>Состояние драйвера:</strong></p>
+    <pre data-live="{{ modem }}-driver">{{ status.get("modem_raw", {}).get(modem, "недоступно") }}</pre>
+    <h3>Питание</h3>
+    <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="power">
+      <label>Действие
+        <select name="state"><option value="on">Включить</option><option value="off">Выключить</option></select>
+      </label>
+      <label class="check"><input type="checkbox" name="confirm" value="YES" required> Подтверждаю отключение/включение питания</label>
+      <button type="submit">Применить</button>
+    </form>
+    <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="reset">
+      <button class="secondary" type="submit">Мягкий перезапуск модема</button>
+    </form>
+    <h3>Режим сети</h3>
+    <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="network">
+      <select name="mode">
+        <option value="auto">Авто</option><option value="lte">Только LTE</option>
+        <option value="3g">Только 3G</option><option value="2g">Только 2G</option>
+      </select>
+      <button class="secondary" type="submit">Установить</button>
+    </form>
+    <h3>PIN SIM</h3>
+    <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="pin">
+      <input name="pin" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" placeholder="PIN" required>
+      <button class="secondary" type="submit">Передать PIN</button>
+    </form>
+    <h3>AT-команда</h3>
+    <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="at">
+      <label>Безопасные команды
+        <select name="command">
+          {% for command in safe_commands %}<option>{{ command }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Своя команда (требует экспертного режима)
+        <input name="expert_command" maxlength="160" placeholder="AT+...">
+      </label>
+      <label class="check"><input type="checkbox" name="expert" value="yes"> Экспертный режим</label>
+      <button class="secondary" type="submit">Отправить</button>
+    </form>
+    <h3>Смена IMEI</h3>
+    <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="imei">
+      <label>Новый IMEI<input name="imei" inputmode="numeric" pattern="[0-9]{15}" maxlength="15" required></label>
+      <label>Повторите IMEI<input name="confirm_imei" inputmode="numeric" pattern="[0-9]{15}" maxlength="15" required></label>
+      <label>Для подтверждения введите CHANGE<input name="confirm_text" required></label>
+      <button class="danger" type="submit">Отправить запрос смены IMEI</button>
+    </form>
+    <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="imei-restore">
+      <label>Для возврата введите RESTORE<input name="confirm_text" required></label>
+      <button class="secondary" type="submit">Вернуть сохранённый IMEI</button>
+    </form>
+    <p class="muted">SIM номер: {{ settings.get("sim_number") or "не задан" }} · исходный IMEI: {{ settings.get("factory_imei") or "не сохранён" }}</p>
+    <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="sim-number">
+      <label>Номер SIM (вручную)<input name="sim_number" value="{{ settings.get('sim_number') or '' }}" placeholder="+79991234567"></label>
+      <button class="secondary" type="submit">Сохранить</button>
+    </form>
+  </article>
+{% endfor %}
+</section>
+<p><a class="button" href="{{ url_for('web.status') }}">Обновить статус</a></p>
+<script>
+  (function () {
+    const content = document.getElementById("modem-content");
+    const warning = document.getElementById("modem-refresh-error");
+    const message = warning.querySelector("span");
+    const login = warning.querySelector("a");
+    const refreshInterval = 3000;
+
+    function showWarning(text, loginRequired) {
+      message.textContent = text;
+      login.hidden = !loginRequired;
+      warning.hidden = false;
+    }
+
+    async function refreshStatus() {
+      const started = performance.now();
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 30000);
+      let loginRequired = false;
+      try {
+        const response = await fetch(content.dataset.refreshUrl, {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: controller.signal
+        });
+        loginRequired = response.status === 401 ||
+          (response.redirected && new URL(response.url).pathname === content.dataset.loginUrl);
+        if (loginRequired) {
+          showWarning("Сеанс завершён. Войдите снова.", true);
+          return;
+        }
+        if (!response.ok) {
+          throw new Error("HTTP " + response.status);
+        }
+        const html = await response.text();
+        const next = new DOMParser().parseFromString(html, "text/html").getElementById("modem-content");
+        if (!next || next.dataset.refreshOk !== "true") {
+          throw new Error("Данные модемов не найдены в ответе");
+        }
+        const currentItems = Array.from(content.querySelectorAll("[data-live]"));
+        const nextItems = Array.from(next.querySelectorAll("[data-live]"));
+        const updates = new Map(nextItems.map(node => [node.dataset.live, node]));
+        if (updates.size !== nextItems.length ||
+            new Set(currentItems.map(node => node.dataset.live)).size !== currentItems.length ||
+            currentItems.length !== nextItems.length ||
+            currentItems.some(node => !updates.has(node.dataset.live))) {
+          throw new Error("Структура страницы модемов изменилась");
+        }
+        for (const node of currentItems) {
+          const update = updates.get(node.dataset.live);
+          if (node.textContent !== update.textContent) {
+            node.textContent = update.textContent;
+          }
+        }
+        warning.hidden = true;
+      } catch (error) {
+        console.warn("Не удалось обновить состояние драйвера:", error);
+        showWarning("Не удалось обновить состояние драйвера. Повторяем попытку.", false);
+      } finally {
+        window.clearTimeout(timeout);
+        if (!loginRequired) {
+          window.setTimeout(refreshStatus, Math.max(0, refreshInterval - (performance.now() - started)));
+        }
+      }
+    }
+
+    window.setTimeout(refreshStatus, refreshInterval);
+  }());
+</script>
+{% endblock %}

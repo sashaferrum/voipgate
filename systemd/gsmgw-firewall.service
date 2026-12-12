@@ -1,0 +1,9 @@
+[Unit]
+Description=Update GSM gateway UFW rules
+After=ufw.service network.target
+RequiresMountsFor=/data/gsmgw
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/gsmgw
+ExecStart=/opt/gsmgw/venv/bin/python -m gsmgw.security

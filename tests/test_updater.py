@@ -1,0 +1,311 @@
+import importlib.util
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("gsmgw_updater", ROOT / "tools" / "gsmgw-updater.py")
+updater = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(updater)
+
+
+class SourceTests(unittest.TestCase):
+    def test_missing_source_uses_default_repository(self):
+        with patch.object(updater, "read_json", side_effect=FileNotFoundError):
+            self.assertEqual(
+                updater.source(0),
+                ("https://github.com/sashaferrum/voipgate", "main"),
+            )
+
+    def test_empty_source_is_not_silently_replaced_by_defaults(self):
+        with patch.object(updater, "read_json", return_value={}):
+            with self.assertRaises(updater.UpdateError):
+                updater.source(0)
+
+    def test_only_public_github_url_and_valid_branch_are_accepted(self):
+        valid = {"url": "https://github.com/example/gateway.git", "branch": "main"}
+        with patch.object(updater, "read_json", return_value=valid):
+            self.assertEqual(updater.source(0), (valid["url"], "main"))
+        for value in ("", "https://github.com.evil.example/a/b", "file:///tmp/repo",
+                      "https://user:password@github.com/a/b", "https://github.com/a/b?x=1"):
+            with self.subTest(url=value), patch.object(updater, "read_json", return_value={**valid, "url": value}):
+                with self.assertRaises(updater.UpdateError):
+                    updater.source(0)
+        for branch in ("-main", "../main", "main;reboot", "main.lock", "x//y"):
+            with self.subTest(branch=branch), patch.object(updater, "read_json", return_value={**valid, "branch": branch}):
+                with self.assertRaises(updater.UpdateError):
+                    updater.source(0)
+
+    def test_code_comparison_ignores_only_line_ending_differences(self):
+        with tempfile.TemporaryDirectory() as directory:
+            left = Path(directory) / "left"
+            right = Path(directory) / "right"
+            left.mkdir()
+            right.mkdir()
+            (left / "module.py").write_bytes(b"first\r\nsecond\r\n")
+            (right / "module.py").write_bytes(b"first\nsecond\n")
+            self.assertTrue(updater.same_files(left, right))
+            (right / "module.py").write_bytes(b"first\nchanged\n")
+            self.assertFalse(updater.same_files(left, right))
+
+
+@unittest.skipUnless(os.name == "posix" and os.geteuid() == 0, "Требуется Linux и root во временном каталоге")
+class TransactionTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="gsmgw-update-test-")
+        self.root = Path(self.temporary.name)
+        self.data = self.root / "data"
+        self.data.mkdir(mode=0o700)
+        self.data_root = self.root / "gateway-data"
+        self.data_root.mkdir()
+        (self.data_root / "secrets").mkdir()
+        for name in ("config.yaml", "hardware.yaml", "secrets/admin.json", "secrets/web-session.key"):
+            (self.data_root / name).write_text("original", encoding="utf-8")
+        self.releases = self.root / "releases"
+        self.install = self.root / "gsmgw"
+        self.install.mkdir()
+        for name in ("gsmgw", "templates", "systemd", "tools", "venv/bin"):
+            (self.install / name).mkdir(parents=True)
+        (self.install / "gsmgw" / "web").mkdir()
+        for name in ("requirements.txt", "install.sh", "venv/bin/python"):
+            (self.install / name).write_text("baseline", encoding="utf-8")
+        (self.install / "gsmgw" / "web" / "old.py").write_text("old", encoding="utf-8")
+        (self.install / "systemd" / "gsmgw-web.service").write_text("unit", encoding="utf-8")
+        self.systemd = self.root / "etc" / "systemd" / "system"
+        self.systemd.mkdir(parents=True)
+        (self.systemd / "gsmgw-web.service").write_text("unit", encoding="utf-8")
+        self.patches = [
+            patch.object(updater, "DATA", self.data),
+            patch.object(updater, "DATA_ROOT", self.data_root),
+            patch.object(updater, "INSTALL", self.install),
+            patch.object(updater, "RELEASES", self.releases),
+            patch.object(updater, "ETC", self.root / "etc"),
+            patch.object(updater, "SYSTEMD", self.systemd),
+            patch.object(updater, "SBIN", self.root / "sbin"),
+            patch.object(updater, "LIBEXEC", self.root / "libexec" / "gsmgw-updater.py"),
+            patch.object(updater, "sync_tree"),
+            patch.object(updater, "verify_guard"),
+            patch.object(updater.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)),
+        ]
+        for item in self.patches:
+            item.start()
+        self.fd = updater.directory()
+        updater.write_json(self.fd, updater.CONFIG, {"url": "https://github.com/test/repo", "branch": "main"})
+        self.commands = []
+        self.bad_unit = False
+        self.new_unit = False
+        self.fail_dependencies = False
+        self.changed_dependencies = False
+        self.fail_unit_validation = False
+
+    def tearDown(self):
+        os.close(self.fd)
+        for item in reversed(self.patches):
+            item.stop()
+        self.temporary.cleanup()
+
+    def command(self, args, **_kwargs):
+        self.commands.append(args)
+        if args[:2] == ["git", "clone"]:
+            destination = Path(args[-1])
+            shutil.copytree(self.install, destination, symlinks=True)
+            (destination / "gsmgw" / "web" / "new.py").write_text("new", encoding="utf-8")
+            if self.bad_unit:
+                (destination / "systemd" / "gsmgw-web.service").write_text("changed", encoding="utf-8")
+            if self.new_unit:
+                (destination / "systemd" / "gsmgw-new.service").write_text("[Install]\nWantedBy=multi-user.target\n", encoding="utf-8")
+            if self.fail_dependencies or self.changed_dependencies:
+                (destination / "requirements.txt").write_text("new-dependency", encoding="utf-8")
+        elif "rev-parse" in args:
+            return "a" * 40
+        elif args[:3] == ["/usr/bin/python3", "-m", "venv"]:
+            (Path(args[-1]) / "bin").mkdir(parents=True)
+            (Path(args[-1]) / "bin" / "python").write_text("python", encoding="utf-8")
+        elif self.fail_dependencies and "pip" in args:
+            raise updater.UpdateError("dependency failure")
+        elif self.fail_unit_validation and args[0] == "systemd-analyze":
+            raise updater.UpdateError("invalid unit")
+        return ""
+
+    def test_success_and_boot_rollback_restore_original(self):
+        with patch.object(updater, "command", side_effect=self.command), \
+             patch.object(updater, "restart"), patch.object(updater, "health"):
+            updater.apply(self.fd)
+            self.assertTrue(self.install.is_symlink())
+            self.assertTrue((self.install / "gsmgw" / "web" / "new.py").exists())
+            self.assertTrue(updater.read_json(self.fd, updater.PENDING))
+            self.assertEqual(sum(args == ["systemctl", "restart", updater.TIMER] for args in self.commands), 2)
+            (self.data_root / "config.yaml").write_text("changed", encoding="utf-8")
+            (self.data_root / "secrets" / "wifi.psk").write_text("new secret", encoding="utf-8")
+            self.assertTrue(updater.restore(self.fd, boot=True))
+            self.assertTrue((self.install / "gsmgw" / "web" / "old.py").exists())
+            self.assertFalse((self.install / "gsmgw" / "web" / "new.py").exists())
+            self.assertFalse(updater.read_json(self.fd, updater.PENDING))
+            self.assertEqual((self.data_root / "config.yaml").read_text(encoding="utf-8"), "original")
+            self.assertFalse((self.data_root / "secrets" / "wifi.psk").exists())
+
+    def test_system_changes_apply_without_automatic_rollback(self):
+        self.bad_unit = True
+        with patch.object(updater, "command", side_effect=self.command), \
+             patch.object(updater, "restart"), patch.object(updater, "health"):
+            updater.apply(self.fd)
+            self.assertTrue(self.install.is_symlink())
+            self.assertEqual((self.systemd / "gsmgw-web.service").read_text(), "changed")
+            self.assertTrue(updater.read_json(self.fd, updater.MANUAL))
+            self.assertTrue(updater.restore(self.fd, boot=False, manual=True))
+            self.assertEqual((self.systemd / "gsmgw-web.service").read_text(), "unit")
+        self.assertFalse(updater.read_json(self.fd, updater.PENDING))
+
+    def test_new_unit_is_installed_and_enabled(self):
+        self.new_unit = True
+        with patch.object(updater, "command", side_effect=self.command), \
+             patch.object(updater, "restart"), patch.object(updater, "health"):
+            updater.apply(self.fd)
+        self.assertTrue((self.systemd / "gsmgw-new.service").is_file())
+        self.assertIn(["systemctl", "enable", "--now", "gsmgw-new.service"], self.commands)
+
+    def test_locally_modified_system_file_is_not_overwritten(self):
+        self.bad_unit = True
+        (self.systemd / "gsmgw-web.service").write_text("custom", encoding="utf-8")
+        with patch.object(updater, "command", side_effect=self.command):
+            with self.assertRaisesRegex(updater.UpdateError, "изменён вручную"):
+                updater.apply(self.fd)
+        self.assertEqual((self.systemd / "gsmgw-web.service").read_text(), "custom")
+        self.assertFalse(self.install.is_symlink())
+
+    def test_system_file_line_endings_do_not_trigger_a_change(self):
+        candidate = self.root / "candidate"
+        shutil.copytree(self.install, candidate)
+        (self.install / "systemd" / "gsmgw-web.service").write_bytes(b"unit\r\n")
+        (self.systemd / "gsmgw-web.service").write_bytes(b"unit\r\n")
+        (candidate / "systemd" / "gsmgw-web.service").write_bytes(b"unit\n")
+        backup, early, late = updater.host_changes(self.install, candidate)
+        self.assertEqual((backup, early, late), ({}, [], []))
+
+    def test_dependency_failure_does_not_change_live_version(self):
+        self.fail_dependencies = True
+        with patch.object(updater, "command", side_effect=self.command):
+            with self.assertRaisesRegex(updater.UpdateError, "dependency failure"):
+                updater.apply(self.fd)
+        self.assertFalse(self.install.is_symlink())
+        self.assertFalse(updater.read_json(self.fd, updater.PENDING))
+
+    def test_low_disk_space_fails_before_download(self):
+        with patch.object(updater.shutil, "disk_usage", return_value=SimpleNamespace(free=1)), \
+             patch.object(updater, "command", side_effect=self.command):
+            with self.assertRaisesRegex(updater.UpdateError, "Недостаточно места"):
+                updater.apply(self.fd)
+        self.assertFalse(any(args[:2] == ["git", "clone"] for args in self.commands))
+        self.assertFalse(self.install.is_symlink())
+
+    def test_space_threshold_uses_exact_free_bytes(self):
+        with patch.object(updater.shutil, "disk_usage", return_value=SimpleNamespace(free=511)):
+            with self.assertRaises(updater.UpdateError):
+                updater.require_space(512)
+        with patch.object(updater.shutil, "disk_usage", return_value=SimpleNamespace(free=512)):
+            updater.require_space(512)
+
+    def test_only_owned_marked_abandoned_download_is_pruned(self):
+        self.releases.mkdir()
+        marked = self.releases / "download-abcdefgh"
+        untouched = self.releases / "download-ijklmnop"
+        marked.mkdir()
+        untouched.mkdir()
+        (marked / ".gsmgw-download").write_bytes(b"gsmgw-download-v1\n")
+        updater.prune_releases(set())
+        self.assertFalse(marked.exists())
+        self.assertTrue(untouched.exists())
+
+    def test_invalid_system_unit_does_not_change_live_files(self):
+        self.bad_unit = True
+        self.fail_unit_validation = True
+        with patch.object(updater, "command", side_effect=self.command):
+            with self.assertRaisesRegex(updater.UpdateError, "invalid unit"):
+                updater.apply(self.fd)
+        self.assertEqual((self.systemd / "gsmgw-web.service").read_text(), "unit")
+        self.assertFalse(self.install.is_symlink())
+
+    def test_dependency_changes_use_new_venv_without_automatic_rollback(self):
+        self.changed_dependencies = True
+        with patch.object(updater, "command", side_effect=self.command), \
+             patch.object(updater, "restart"), patch.object(updater, "health"):
+            updater.apply(self.fd)
+        self.assertTrue(any("pip" in args and "--no-cache-dir" in args for args in self.commands))
+        self.assertTrue(updater.read_json(self.fd, updater.MANUAL))
+        self.assertFalse(updater.read_json(self.fd, updater.PENDING))
+
+    def test_system_failure_after_activation_does_not_automatically_revert(self):
+        self.bad_unit = True
+        with patch.object(updater, "command", side_effect=self.command), \
+             patch.object(updater, "restart", side_effect=updater.UpdateError("restart failure")):
+            with self.assertRaisesRegex(updater.UpdateError, "автоматический откат.*отключён"):
+                updater.apply(self.fd)
+        self.assertTrue(self.install.is_symlink())
+        self.assertTrue(updater.read_json(self.fd, updater.MANUAL))
+        self.assertFalse(updater.read_json(self.fd, updater.PENDING))
+        self.assertEqual((self.systemd / "gsmgw-web.service").read_text(), "changed")
+
+    def test_interrupted_system_change_is_restored_before_activation(self):
+        self.bad_unit = True
+        with patch.object(updater, "command", side_effect=self.command), \
+             patch.object(updater, "switch_to", side_effect=SystemExit("power loss")):
+            with self.assertRaises(SystemExit):
+                updater.apply(self.fd)
+        with patch.object(updater, "command", side_effect=self.command):
+            self.assertTrue(updater.restore(self.fd, boot=True))
+        self.assertEqual((self.systemd / "gsmgw-web.service").read_text(), "unit")
+        self.assertTrue((self.install / "gsmgw" / "web" / "old.py").exists())
+
+    def test_failed_restart_restores_original(self):
+        with patch.object(updater, "command", side_effect=self.command), \
+             patch.object(updater, "restart", side_effect=[updater.UpdateError("restart failed"), None]):
+            with self.assertRaisesRegex(updater.UpdateError, "restart failed"):
+                updater.apply(self.fd)
+            self.assertTrue((self.install / "gsmgw" / "web" / "old.py").exists())
+            self.assertFalse(updater.read_json(self.fd, updater.PENDING))
+
+    def test_interruption_after_move_recovers_at_boot(self):
+        with patch.object(updater, "command", side_effect=self.command), \
+             patch.object(updater, "switch_to", side_effect=SystemExit("power loss")):
+            with self.assertRaises(SystemExit):
+                updater.apply(self.fd)
+        self.assertFalse(self.install.exists())
+        self.assertTrue(updater.read_json(self.fd, updater.PENDING))
+        self.assertTrue(updater.restore(self.fd, boot=True))
+        self.assertTrue((self.install / "gsmgw" / "web" / "old.py").exists())
+
+    def test_real_git_checkout_copies_repository_files(self):
+        repository = self.root / "repository"
+        shutil.copytree(self.install, repository, ignore=shutil.ignore_patterns("venv"))
+        (repository / "README.md").write_text("new readme", encoding="utf-8")
+        for args in (
+            ["git", "init", "-q", "-b", "main"],
+            ["git", "add", "."],
+            ["git", "-c", "user.name=Update Test", "-c", "user.email=update@example.invalid",
+             "commit", "-q", "-m", "test"],
+        ):
+            subprocess.run(args, cwd=repository, check=True, capture_output=True)
+        original_command = updater.command
+
+        def commands(args, **kwargs):
+            self.commands.append(args)
+            if args[0] == "git":
+                return original_command(args, **kwargs)
+            return ""
+
+        with patch.object(updater, "source", return_value=(repository.as_uri(), "main")), \
+             patch.object(updater, "command", side_effect=commands), \
+             patch.object(updater, "restart"), patch.object(updater, "health"):
+            updater.apply(self.fd)
+        self.assertEqual((self.install / "README.md").read_text(encoding="utf-8"), "new readme")
+        self.assertTrue(updater.read_json(self.fd, updater.PENDING))
+
+
+if __name__ == "__main__":
+    unittest.main()

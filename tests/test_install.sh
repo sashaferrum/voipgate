@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+source "$root/install.sh"
+
+tmp="$(mktemp -d)"
+trap 'rm -f -- "$tmp/order" "$tmp/module-installed" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/CMakeLists.txt" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build/src/chan_quectel.so"; rmdir "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build/src" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src" "$tmp/build/asterisk-chan-quectel/.git" "$tmp/build/asterisk-chan-quectel" "$tmp/build/asterisk-test/include" "$tmp/build/asterisk-test" "$tmp/build" "$tmp" 2>/dev/null || true' EXIT
+
+log() { :; }
+read_admin_init_output $'Одноразовый пароль администратора: test-one-time-password\nСохраните его и смените после первого входа.'
+[ "$ONE_TIME_ADMIN_PASSWORD" = "test-one-time-password" ] || {
+    echo "Одноразовый пароль не извлечён из ответа инициализации." >&2
+    exit 1
+}
+read_admin_init_output "Существующий пароль администратора сохранён."
+[ -z "$ONE_TIME_ADMIN_PASSWORD" ] || {
+    echo "Повторная установка ошибочно вернула новый пароль." >&2
+    exit 1
+}
+ONE_TIME_ADMIN_PASSWORD="test-one-time-password"
+summary="$(print_completion_summary)"
+[ "${summary##*$'\n'}" = "Одноразовый пароль администратора: test-one-time-password" ] || {
+    echo "Одноразовый пароль не выведен последней строкой сводки." >&2
+    exit 1
+}
+(
+    BUILD_DIR="$tmp/build"
+    ASTERISK_VERSION=test
+    QUECTEL_COMMIT=abcdefabcdef1234567890
+    source_archive="$BUILD_DIR/asterisk-chan-quectel-abcdefabcdef-src"
+    mkdir -p "$BUILD_DIR/asterisk-chan-quectel/.git" \
+        "$BUILD_DIR/asterisk-test/include" "$source_archive/build/src"
+    touch "$source_archive/CMakeLists.txt" "$source_archive/build/src/chan_quectel.so"
+    ensure_build_swap() { :; }
+    git() {
+        if [ "$3" = rev-parse ]; then
+            echo "$QUECTEL_COMMIT"
+        fi
+    }
+    cmake() { :; }
+    install() {
+        [ "$1" = -m ] && [ "$2" = 755 ] &&
+            [ "$3" = "$source_archive/build/src/chan_quectel.so" ] &&
+            [ "$4" = /usr/lib/asterisk/modules/chan_quectel.so ] &&
+            [ -f "$3" ] || return 1
+        touch "$tmp/module-installed"
+    }
+    stage_5
+    [ -f "$tmp/module-installed" ]
+)
+
+(
+    SOURCE_ROOT="$tmp"
+    systemctl() { return 0; }
+    install() { :; }
+    bash() {
+        if [ "$1" = "$SOURCE_ROOT/tools/install-security.sh" ]; then
+            printf '%s\n' "${@:2}" > "$tmp/order"
+        fi
+    }
+    tty() { echo /dev/tty1; }
+    unset SSH_CONNECTION SSH_TTY
+    install_services
+    [ "$(cat "$tmp/order")" = "--console" ]
+    SSH_CONNECTION="192.0.2.1 1234 192.0.2.2 22"
+    install_services
+    [ "$(cat "$tmp/order")" = "$(printf '%s\n' --ssh-client 192.0.2.1)" ]
+    unset SSH_CONNECTION
+    tty() { echo /dev/pts/0; }
+    if (install_services) >/dev/null 2>&1; then
+        echo "Неизвестный терминал принят за локальную консоль." >&2
+        exit 1
+    fi
+    SSH_TTY=/dev/pts/0
+    tty() { echo /dev/tty1; }
+    if (install_services) >/dev/null 2>&1; then
+        echo "SSH без адреса клиента принят за локальную консоль." >&2
+        exit 1
+    fi
+)
+rm -f -- "$tmp/order"
+
+systemctl() { return 1; }
+install_application() { echo application >> "$tmp/order"; }
+prepare_application_data() { echo data >> "$tmp/order"; }
+install_services() { echo services >> "$tmp/order"; }
+verify_services() { echo verify >> "$tmp/order"; }
+
+stage_8
+expected="$(printf 'application\ndata\nservices\nverify')"
+[ "$(cat "$tmp/order")" = "$expected" ] || {
+    echo "Неверный порядок установки служб." >&2
+    exit 1
+}
+
+rm -f -- "$tmp/order"
+systemctl() {
+    if [ "${3:-}" = gsmgw-update.service ]; then
+        return 1
+    fi
+    return 0
+}
+stage_8
+[ "$(cat "$tmp/order")" = "$expected" ] || {
+    echo "При запущенном Asterisk этап установки не завершён." >&2
+    exit 1
+}
+
+rm -f -- "$tmp/order"
+systemctl() { return 0; }
+if (stage_8) >/dev/null 2>&1; then
+    echo "Установка разрешена во время обновления." >&2
+    exit 1
+fi
+[ ! -e "$tmp/order" ] || {
+    echo "Приложение изменено во время обновления." >&2
+    exit 1
+}
+
+rm -f -- "$tmp/order"
+if bash -c '
+    file="$1"
+    order="$2"
+    set --
+    source "$file"
+    log() { :; }
+    systemctl() { return 1; }
+    install_application() { echo application >> "$order"; }
+    prepare_application_data() { return 1; }
+    install_services() { echo services >> "$order"; }
+    stage_8
+' bash "$root/install.sh" "$tmp/order" >/dev/null 2>&1; then
+    echo "Ошибка подготовки данных не остановила установку." >&2
+    exit 1
+fi
+[ "$(cat "$tmp/order")" = "application" ] || {
+    echo "Службы запущены после ошибки подготовки данных." >&2
+    exit 1
+}
+
+systemctl() {
+    case "$1" in
+        is-active) return 0 ;;
+        show) echo 'ExecStart=/usr/bin/python3 -m gsmgw.watchdog' ;;
+    esac
+}
+FROM_STAGE=1
+if (check_watchdog_for_install) >/dev/null 2>&1; then
+    echo "Длительная сборка разрешена со штатным watchdog." >&2
+    exit 1
+fi
+FROM_STAGE=8
+check_watchdog_for_install
+
+echo "Проверки install.sh пройдены."

@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}Система · GSM-VoIP шлюз{% endblock %}
+{% block content %}
+<h1>Система</h1>
+<section class="card">
+  <h2>SIP</h2>
+  <form method="post" class="grid form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="network">
+    <label>TLS порт<input type="number" name="tls_port" min="1" max="65535" value="{{ config.get('sip', {}).get('tls_port', 5061) }}" required></label>
+    <label>Внешний адрес (IP/DNS, пусто — прямой IP)<input name="external_address" value="{{ config.get('sip', {}).get('external_address') or '' }}"></label>
+    <label>Локальная сеть CIDR<input name="local_net" value="{{ config.get('sip', {}).get('local_net') or '' }}"></label>
+    <label>RTP от<input type="number" name="rtp_start" min="1024" max="65535" value="{{ config.get('sip', {}).get('rtp_start', 10000) }}" required></label>
+    <label>RTP до<input type="number" name="rtp_end" min="1024" max="65535" value="{{ config.get('sip', {}).get('rtp_end', 10100) }}" required></label>
+    <button type="submit">Сохранить сеть</button>
+  </form>
+  <p><a href="{{ url_for('web.download_ca') }}">Скачать сертификат CA</a></p>
+  <h3>Загрузить свой сертификат</h3>
+  <form method="post" action="{{ url_for('web.upload_certificate') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>PEM сертификат или цепочка<input type="file" name="certificate" accept=".crt,.pem" required></label>
+    <label>Соответствующий приватный ключ PEM<input type="file" name="private_key" accept=".key,.pem" required></label>
+    <button class="secondary" type="submit">Проверить и загрузить</button>
+  </form>
+</section>
+{% set network = config.get("system", {}).get("network", {}) %}
+<section class="card">
+  <h2>Wi-Fi и маршрут в интернет</h2>
+  <p>Проводное подключение остаётся доступным для веб-интерфейса. При включённом Wi-Fi весь исходящий трафик использует Wi-Fi; при его потере автоматического перехода на проводной интернет нет.</p>
+  <form method="post" class="grid form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="wifi">
+    <label class="check">
+      <input type="checkbox" name="wifi_enabled" value="yes" {% if network.get("wifi_enabled", false) %}checked{% endif %}>
+      Включить Wi-Fi и использовать его для исходящего трафика
+    </label>
+    <label>Имя сети (SSID)<input name="wifi_ssid" maxlength="32" value="{{ network.get('wifi_ssid') or '' }}" autocomplete="off"></label>
+    <label>Пароль Wi-Fi<input type="password" name="wifi_password" autocomplete="new-password"></label>
+    <p class="muted">Оставьте пароль пустым, чтобы сохранить ранее заданный. Поддерживаются сети WPA/WPA2-Personal.</p>
+    <label class="check">
+      <input type="checkbox" name="forget_wifi_password" value="yes">
+      Удалить сохранённый пароль (только при выключенном Wi-Fi)
+    </label>
+    <button type="submit">Сохранить настройки Wi-Fi</button>
+  </form>
+  <p><strong>Состояние применения:</strong> {{ network_state.apply.get("message", "ещё не применялось") }}</p>
+  <p><strong>Маршрут по умолчанию сейчас:</strong> {{ network_state.default_routes|join(", ") or "отсутствует" }}</p>
+</section>
+<section class="card">
+  <h2>Резервная копия</h2>
+  <p>Архив содержит конфигурацию, аппаратные настройки, хэш пароля администратора и секреты, если они присутствуют. Архив не зашифрован; храните его в безопасном месте вне устройства.</p>
+  <a class="button" href="{{ url_for('web.download_backup') }}">Скачать tar.gz</a>
+  <form method="post" action="{{ url_for('web.upload_backup') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Восстановить архив<input type="file" name="backup" accept=".gz,.tgz" required></label>
+    <label class="check"><input type="checkbox" required> Подтверждаю замену настроек шлюза</label>
+    <button class="danger" type="submit">Загрузить резервную копию</button>
+  </form>
+</section>
+<section class="card">
+  <h2>Пароль администратора</h2>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="password">
+    <label>Текущий пароль<input type="password" name="current_password" required autocomplete="current-password"></label>
+    <label>Новый пароль (не менее 14 символов)<input type="password" name="new_password" minlength="14" required autocomplete="new-password"></label>
+    <label>Повторите новый пароль<input type="password" name="confirm_password" minlength="14" required autocomplete="new-password"></label>
+    <button type="submit">Изменить пароль</button>
+  </form>
+</section>
+<section class="grid two">
+  <article class="card">
+    <h2>Журналы в RAM</h2>
+    {% for name, contents in logs.items() %}
+      <details><summary>{{ name }}</summary><pre class="log">{{ contents }}</pre></details>
+    {% endfor %}
+  </article>
+  <article class="card">
+    <h2>Обслуживание</h2>
+    <h3>Обновление ПО</h3>
+    <p>Системные изменения применяются без автоматического отката. Обновите страницу для проверки состояния.</p>
+    {% if update_state.get("error") %}
+      <p>Служба обновления недоступна: {{ update_state.error }}</p>
+    {% elif not update_state.get("configured") %}
+      <p>Ошибка источника обновлений: {{ update_state.get("configuration_error", "проверьте настройки в README") }}</p>
+    {% endif %}
+    {% if update_state.get("message") %}<p>{{ update_state.message }}</p>{% endif %}
+    {% if update_state.get("revision") %}<p>Версия: <code>{{ update_state.revision }}</code></p>{% endif %}
+    {% if update_state.get("pending") %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="update-confirm">
+      <button type="submit">Подтвердить обновление</button>
+    </form>
+    {% else %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="update">
+      <button type="submit" {% if not update_state.get("configured") %}disabled{% endif %}>Обновить ПО</button>
+    </form>
+    {% endif %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="flush">
+      <button class="secondary" type="submit">Сбросить логи и CDR на карту</button>
+    </form>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="reboot">
+      <label>Для перезагрузки введите REBOOT<input name="confirm_reboot" required></label>
+      <button class="danger" type="submit">Перезагрузить шлюз</button>
+    </form>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="shutdown">
+      <label>Для выключения введите SHUTDOWN<input name="confirm_shutdown" required></label>
+      <button class="danger" type="submit">Выключить шлюз</button>
+    </form>
+  </article>
+</section>
+{% endblock %}

@@ -1,0 +1,12 @@
+[Unit]
+Description=GSM gateway security control socket
+
+[Socket]
+ListenStream=/run/gsmgw-security-control.sock
+SocketUser=root
+SocketGroup=asterisk
+SocketMode=0660
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

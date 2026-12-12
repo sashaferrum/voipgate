@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Правила набора · GSM-VoIP шлюз{% endblock %}
+{% block content %}
+<h1>Правила набора</h1>
+<section class="card">
+  <h2>Запрещённые префиксы</h2>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="save">
+    <label>По одному префиксу на строку
+      <textarea name="blocked_prefixes" rows="5">{{ config.get("routing", {}).get("blocked_prefixes", [])|join("\n") }}</textarea>
+    </label>
+    <h3>Короткие номера</h3>
+    {% for number, enabled in config.get("routing", {}).get("short_numbers", {}).items() %}
+    <label class="check">
+      <input type="checkbox" name="short_number" value="{{ number }}" {% if enabled %}checked{% endif %}>
+      {{ number }} — {{ "разрешён" if enabled else "запрещён" }}
+    </label>
+    {% endfor %}
+    <label>Добавить короткий номер<input name="short_number" inputmode="numeric" pattern="[0-9]{1,6}" placeholder="например 112"></label>
+    <button type="submit">Сохранить правила</button>
+  </form>
+</section>
+<section class="card">
+  <h2>Проверить номер</h2>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="test">
+    <label>Номер<input name="number" placeholder="+79991234567" required></label>
+    <label>Абонент
+      <select name="extension">
+        {% for subscriber in config.get("subscribers", []) %}
+        <option value="{{ subscriber.extension }}">{{ subscriber.name }} ({{ subscriber.extension }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Проверить</button>
+  </form>
+  {% if test_result %}
+    {% if test_result.ok %}
+      {% if test_result.internal %}
+      <div class="notice success">Внутренний вызов: {{ test_result.internal }} · без модема</div>
+      {% else %}
+      <div class="notice success">Нормализованный номер: {{ test_result.normalized }} · модем: {{ test_result.modem or "не выбран: выключен или абонент не найден" }}</div>
+      {% endif %}
+    {% else %}
+      <div class="notice error">{{ test_result.error }}</div>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

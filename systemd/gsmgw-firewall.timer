@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh GSM gateway local networks
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=15s
+AccuracySec=1s
+Unit=gsmgw-firewall.service
+
+[Install]
+WantedBy=timers.target

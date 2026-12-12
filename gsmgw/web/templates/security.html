@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Безопасность · GSM-VoIP шлюз{% endblock %}
+{% block content %}
+<h1>Безопасность</h1>
+{% if state %}
+<section class="grid two">
+  <article class="card">
+    <h2>Firewall (UFW)</h2>
+    <p>Состояние: <strong>{{ "включён" if state.firewall else "выключен" }}</strong></p>
+    <p>Отключение предназначено для диагностики и открывает доступ к сетевым службам. Включение проверяет доступность текущего клиента.</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="firewall">
+      <input type="hidden" name="enabled" value="{{ 'no' if state.firewall else 'yes' }}">
+      <button class="{{ 'danger' if state.firewall else 'secondary' }}" type="submit" onclick="return confirm('Изменить состояние firewall?')">{{ "Выключить" if state.firewall else "Включить" }}</button>
+    </form>
+  </article>
+  <article class="card">
+    <h2>Fail2ban</h2>
+    <p>Состояние: <strong>{{ "включён" if state.fail2ban else "выключен" }}</strong></p>
+    <p>При выключении действующие блокировки снимаются. Параметры применяются к SSH, SIP и ошибкам TLS; ранее выданные блокировки могут сохраняться после изменения параметров.</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="fail2ban">
+      <input type="hidden" name="enabled" value="{{ 'no' if state.fail2ban else 'yes' }}">
+      <button class="{{ 'danger' if state.fail2ban else 'secondary' }}" type="submit">{{ "Выключить" if state.fail2ban else "Включить" }}</button>
+    </form>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="settings">
+      <label>Неудачных попыток до блокировки<input type="number" name="maxretry" min="1" max="100" value="{{ state.settings.maxretry }}" required></label>
+      <label>Период подсчёта, секунд<input type="number" name="findtime" min="60" max="86400" value="{{ state.settings.findtime }}" required></label>
+      <label>Начальная длительность блокировки, секунд<input type="number" name="bantime" min="60" max="604800" value="{{ state.settings.bantime }}" required></label>
+      <p class="muted">При повторных нарушениях время блокировки увеличивается, максимум — неделя.</p>
+      <button type="submit">Сохранить параметры</button>
+    </form>
+  </article>
+</section>
+{% endif %}
+{% endblock %}

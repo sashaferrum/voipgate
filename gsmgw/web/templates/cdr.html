@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Журнал звонков · GSM-VoIP шлюз{% endblock %}
+{% block content %}
+<h1>Журнал звонков (CDR)</h1>
+<section class="card">
+  <form method="get" class="inline-form">
+    <label>С<input type="datetime-local" name="date_from" value="{{ filters.date_from }}"></label>
+    <label>По<input type="datetime-local" name="date_to" value="{{ filters.date_to }}"></label>
+    <label>Кто<input name="caller" value="{{ filters.caller }}"></label>
+    <label>Кому<input name="callee" value="{{ filters.callee }}"></label>
+    <label>Интерфейс
+      <select name="interface">
+        <option value="">Все</option>
+        <option value="internal" {% if filters.interface == "internal" %}selected{% endif %}>Внутренний</option>
+        <option value="modem1" {% if filters.interface == "modem1" %}selected{% endif %}>Модем 1</option>
+        <option value="modem2" {% if filters.interface == "modem2" %}selected{% endif %}>Модем 2</option>
+      </select>
+    </label>
+    <button type="submit">Фильтровать</button>
+    <a class="button secondary" href="{{ url_for('web.cdr') }}">Сбросить</a>
+  </form>
+</section>
+<section class="card table-wrap">
+  {% if rows %}
+  <table>
+    <thead><tr><th>Когда</th><th>Кто</th><th>Интерфейс</th><th>Кому</th><th>Результат</th><th>Длительность разговора</th></tr></thead>
+    <tbody>{% for row in rows %}<tr><td>{{ row.time }}</td><td>{{ row.caller }}</td><td>{{ row.interface }}</td><td>{{ row.callee }}</td><td>{{ row.result }}</td><td>{{ row.duration }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}
+  <p class="muted">Подходящие записи CDR не найдены.</p>
+  {% endif %}
+</section>
+{% endblock %}

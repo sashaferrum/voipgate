@@ -1,0 +1,20 @@
+[Unit]
+Description=Apply GSM gateway Wi-Fi and default route settings
+After=systemd-networkd.service
+Wants=systemd-networkd.service
+Before=network.target
+RequiresMountsFor=/data/gsmgw
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/gsmgw
+ExecStart=/opt/gsmgw/venv/bin/python -m gsmgw.network_apply apply
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/data/gsmgw /run/gsmgw /run/systemd/network
+
+[Install]
+WantedBy=network.target

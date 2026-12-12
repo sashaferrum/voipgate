@@ -1,0 +1,48 @@
+schema_version: 1
+
+system:
+  hostname: gsmgw
+  web:
+    host: 0.0.0.0
+    port: 8080
+  network:
+    wifi_enabled: false
+    wifi_ssid: null
+  watchdog:
+    check_interval: 20
+    startup_grace: 180
+    asterisk_restart_interval: 120
+    asterisk_restart_limit: 3
+    asterisk_restart_window: 3600
+    reboot_after: 900
+    reboot_limit: 3
+    reboot_window: 3600
+    modem_retry_interval: 120
+    modem_retry_limit: 3
+    min_memory_mb: 32
+    min_run_mb: 8
+
+sip:
+  tls_port: 5061
+  external_address: null
+  local_net: null
+  rtp_start: 10000
+  rtp_end: 10100
+
+modems:
+  modem1:
+    enabled: true
+    incoming_subscribers: []
+  modem2:
+    enabled: true
+    incoming_subscribers: []
+
+subscribers: []
+
+routing:
+  incoming_timeout: 45
+  blocked_prefixes:
+    - "+7809"
+    - "+7803"
+  short_numbers:
+    "112": true

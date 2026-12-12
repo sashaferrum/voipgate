@@ -1,0 +1,24 @@
+schema_version: 1
+
+modems:
+  modem1:
+    power:
+      chip: "1c20800.pinctrl"
+      line: 10
+      active_high: true
+      default_state: "on"
+    usb_path: null
+  modem2:
+    power:
+      chip: "1c20800.pinctrl"
+      line: 13
+      active_high: true
+      default_state: "on"
+    usb_path: null
+
+watchdog:
+  wdi:
+    chip: "1c20800.pinctrl"
+    line: 1
+    active_high: true
+    default_state: "input"

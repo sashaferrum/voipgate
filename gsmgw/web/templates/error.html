@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Ошибка запроса{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Запрос отклонён</h1>
+  <p>{{ message }}</p>
+  <a class="button" href="{{ url_for('web.status') }}">Вернуться к статусу</a>
+</section>
+{% endblock %}

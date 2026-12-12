@@ -1,0 +1,11 @@
+[Unit]
+Description=Recover unconfirmed GSM gateway update
+After=local-fs.target
+Before=gsmgw-watchdog.service
+ConditionPathExists=/usr/local/libexec/gsmgw-updater.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/gsmgw-updater.py boot
+RemainAfterExit=yes
+UMask=0077
