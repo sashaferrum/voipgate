@@ -454,6 +454,24 @@ def test_update_button_is_disabled_when_source_not_configured(tmp_path, monkeypa
     assert 'disabled>Обновить ПО</button>' in page
 
 
+def test_update_button_is_disabled_without_changing_its_label(tmp_path, monkeypatch):
+    app, client, _, _ = _client(tmp_path)
+    monkeypatch.setattr(
+        app.extensions["gsmgw_gateway"],
+        "security_control",
+        lambda _payload: {
+            "configured": True,
+            "pending": False,
+            "running": True,
+        },
+    )
+
+    page = client.get("/system").get_data(as_text=True)
+
+    assert 'disabled>Обновить ПО</button>' in page
+    assert "Обновление выполняется…" not in page
+
+
 def test_system_page_shows_update_success_date(tmp_path, monkeypatch):
     app, client, _, _ = _client(tmp_path)
     revision = "5f4dac41c668492f4502b62d8ab2ac0b1dad2fdb"
@@ -467,7 +485,8 @@ def test_system_page_shows_update_success_date(tmp_path, monkeypatch):
     page = client.get("/system").get_data(as_text=True)
     assert "Успешное обновление 26-12-12  /  20:41:13" in page
     assert f'href="https://github.com/sashaferrum/voipgate/commit/{revision}"' in page
-    assert f">{revision}</a>" in page
+    assert ">Коммит на GitHub</a>" in page
+    assert f">{revision}</a>" not in page
     assert "Системные изменения применяются без автоматического отката." not in page
 
 

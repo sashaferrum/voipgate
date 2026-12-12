@@ -6,20 +6,36 @@
 
   const message = document.getElementById("update-message");
   const error = document.getElementById("update-error");
-  const revision = document.getElementById("update-revision");
-  const revisionLabel = document.getElementById("update-revision-label");
+  const commit = document.getElementById("update-commit");
   const commitLink = document.getElementById("update-commit-link");
-  const revisionFallback = document.getElementById("update-revision-fallback");
   const updateButton = updateForm.querySelector("button");
+  const activeStatusPollMs = 5000;
+  const pendingStatusPollMs = 30000;
+  const errorStatusPollMs = 30000;
   let configured = panel.dataset.configured === "true";
   let refreshing = false;
   let updateSubmitted = false;
   let initialUpdateMessage = "";
   let observedRunning = false;
+  let refreshTimer = null;
+  let updateRunning = false;
+  let updatePending = false;
 
   function showError(text) {
     error.textContent = text;
     error.hidden = !text;
+  }
+
+  function scheduleStatusRefresh(delay) {
+    if (refreshTimer !== null) {
+      window.clearTimeout(refreshTimer);
+      refreshTimer = null;
+    }
+    if (delay === null || document.visibilityState === "hidden") return;
+    refreshTimer = window.setTimeout(() => {
+      refreshTimer = null;
+      refreshStatus();
+    }, delay);
   }
 
   async function readJson(response) {
@@ -55,41 +71,37 @@
 
     const stateError = state.error || state.configuration_error || "";
     showError(stateError);
-    if (state.revision) {
-      revisionFallback.textContent = state.revision;
-      let commitUrl = "";
-      try {
-        const parsedUrl = new URL(state.commit_url);
-        if (parsedUrl.protocol === "https:" && parsedUrl.hostname === "github.com") {
-          commitUrl = parsedUrl.href;
-        }
-      } catch {
-        commitUrl = "";
+    let commitUrl = "";
+    try {
+      const parsedUrl = new URL(state.commit_url);
+      if (parsedUrl.protocol === "https:" && parsedUrl.hostname === "github.com") {
+        commitUrl = parsedUrl.href;
       }
-      if (commitUrl) {
-        commitLink.href = commitUrl;
-        commitLink.textContent = state.revision;
-        commitLink.hidden = false;
-        revisionFallback.hidden = true;
-        revisionLabel.textContent = "Коммит на GitHub:";
-      } else {
-        commitLink.hidden = true;
-        revisionFallback.hidden = false;
-        revisionLabel.textContent = "Коммит:";
-      }
-      revision.hidden = false;
+    } catch {
+      commitUrl = "";
+    }
+    if (commitUrl) {
+      commitLink.href = commitUrl;
+      commit.hidden = false;
     } else {
-      revision.hidden = true;
+      commit.hidden = true;
     }
 
     const running = Boolean(state.running);
     const pending = Boolean(state.pending);
+    updateRunning = running;
+    updatePending = pending;
     updateForm.hidden = pending;
     confirmForm.hidden = !pending || running || updateSubmitted;
     updateButton.disabled = !configured || running || pending || updateSubmitted;
-    updateButton.textContent = running || updateSubmitted
-      ? "Обновление выполняется…"
-      : "Обновить ПО";
+    updateButton.textContent = "Обновить ПО";
+    scheduleStatusRefresh(
+      updateSubmitted || running
+        ? activeStatusPollMs
+        : pending
+          ? pendingStatusPollMs
+          : null,
+    );
   }
 
   async function refreshStatus() {
@@ -105,6 +117,13 @@
       renderState(state);
     } catch (requestError) {
       showError(`Не удалось обновить состояние: ${requestError.message}`);
+      scheduleStatusRefresh(
+        updateSubmitted || updateRunning
+          ? activeStatusPollMs
+          : updatePending
+            ? pendingStatusPollMs
+            : errorStatusPollMs,
+      );
     } finally {
       refreshing = false;
     }
@@ -142,6 +161,10 @@
     });
   }
 
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshStatus();
+    else scheduleStatusRefresh(null);
+  });
+
   refreshStatus();
-  window.setInterval(refreshStatus, 3000);
 })();

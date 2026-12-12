@@ -89,10 +89,8 @@
     <div id="update-panel" data-status-url="{{ url_for('web.update_status') }}" data-action-url="{{ url_for('web.update_action') }}" data-configured="{{ 'true' if update_state.get('configured') else 'false' }}">
       <p id="update-message" role="status" aria-live="polite">{{ update_state.get("message", "Состояние проверяется…") }}</p>
       <p id="update-error" class="notice error" role="alert" {% if not update_state.get("error") and not update_state.get("configuration_error") %}hidden{% endif %}>{{ update_state.get("error") or update_state.get("configuration_error", "") }}</p>
-      <p id="update-revision" {% if not update_state.get("revision") %}hidden{% endif %}>
-        <span id="update-revision-label">{% if update_state.get("commit_url") %}Коммит на GitHub:{% else %}Коммит:{% endif %}</span>
-        <a id="update-commit-link" href="{{ update_state.get('commit_url', '') }}" target="_blank" rel="noopener noreferrer" {% if not update_state.get("commit_url") %}hidden{% endif %}>{{ update_state.get("revision", "") }}</a>
-        <code id="update-revision-fallback" {% if update_state.get("commit_url") %}hidden{% endif %}>{{ update_state.get("revision", "") }}</code>
+      <p id="update-commit" {% if not update_state.get("commit_url") %}hidden{% endif %}>
+        <a id="update-commit-link" href="{{ update_state.get('commit_url', '') }}" target="_blank" rel="noopener noreferrer">Коммит на GitHub</a>
       </p>
     </div>
     <form id="update-confirm-form" method="post" {% if not update_state.get("pending") or update_state.get("running") %}hidden{% endif %}>
@@ -103,7 +101,7 @@
     <form id="update-form" method="post" {% if update_state.get("pending") %}hidden{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="update">
-      <button type="submit" {% if not update_state.get("configured") or update_state.get("running") or update_state.get("pending") %}disabled{% endif %}>{% if update_state.get("running") %}Обновление выполняется…{% else %}Обновить ПО{% endif %}</button>
+      <button type="submit" {% if not update_state.get("configured") or update_state.get("running") or update_state.get("pending") %}disabled{% endif %}>Обновить ПО</button>
     </form>
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

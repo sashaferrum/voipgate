@@ -43,7 +43,10 @@ button, .button {
   background: #176b8d; color: white; cursor: pointer; text-decoration: none;
   font: inherit; margin: .35rem .25rem .2rem 0;
 }
-button:hover, .button:hover { background: #105570; }
+button:hover:not(:disabled), .button:hover { background: #105570; }
+button:disabled, button:disabled:hover {
+  background: #9aa7ad; color: #f5f7f8; cursor: not-allowed;
+}
 .secondary { background: #526977; }
 .danger { background: #a43838; }
 .link-button { background: none; padding: .2rem; margin: 0; }
