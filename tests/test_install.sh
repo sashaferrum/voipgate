@@ -5,9 +5,32 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 source "$root/install.sh"
 
 tmp="$(mktemp -d)"
-trap 'rm -f -- "$tmp/order" "$tmp/module-installed" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/CMakeLists.txt" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build/src/chan_quectel.so"; rmdir "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build/src" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src" "$tmp/build/asterisk-chan-quectel/.git" "$tmp/build/asterisk-chan-quectel" "$tmp/build/asterisk-test/include" "$tmp/build/asterisk-test" "$tmp/build" "$tmp" 2>/dev/null || true' EXIT
+trap 'rm -f -- "$tmp/order" "$tmp/module-installed" "$tmp/config.yaml" "$tmp/error" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/CMakeLists.txt" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build/src/chan_quectel.so"; rmdir "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build/src" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src" "$tmp/build/asterisk-chan-quectel/.git" "$tmp/build/asterisk-chan-quectel" "$tmp/build/asterisk-test/include" "$tmp/build/asterisk-test" "$tmp/build" "$tmp" 2>/dev/null || true' EXIT
 
 log() { :; }
+(
+    DATA_DIR="$tmp"
+    log() { echo "$*"; }
+    hostname() { echo gsmgw; }
+    apt-get() { :; }
+    cp "$root/config.yaml" "$DATA_DIR/config.yaml"
+    stage_1
+    for config in '' 'null' 'system:' 'system: []' 'system: {hostname: null}' 'system: ['; do
+        printf '%s\n' "$config" > "$DATA_DIR/config.yaml"
+        if (stage_1) >"$tmp/error" 2>&1; then
+            echo "Повреждённая конфигурация принята: $config" >&2
+            exit 1
+        fi
+        if grep -q 'Traceback' "$tmp/error" || ! grep -q 'config.yaml' "$tmp/error"; then
+            echo "Ошибка конфигурации не объяснена пользователю: $config" >&2
+            exit 1
+        fi
+        [ "$(cat "$DATA_DIR/config.yaml")" = "$config" ] || {
+            echo "Повреждённая конфигурация изменена." >&2
+            exit 1
+        }
+    done
+)
 read_admin_init_output $'Одноразовый пароль администратора: test-one-time-password\nСохраните его и смените после первого входа.'
 [ "$ONE_TIME_ADMIN_PASSWORD" = "test-one-time-password" ] || {
     echo "Одноразовый пароль не извлечён из ответа инициализации." >&2

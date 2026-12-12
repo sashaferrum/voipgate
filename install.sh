@@ -158,20 +158,32 @@ stage_1() {
     log "Этап 1/8: проверка системы, hostname, часовой пояс, индексы пакетов."
     local hostname=""
     if command -v python3 >/dev/null 2>&1 && python3 -c 'import yaml' >/dev/null 2>&1; then
-        hostname="$(python3 - "$DATA_DIR/config.yaml" <<'PY'
+        if ! hostname="$(python3 - "$DATA_DIR/config.yaml" <<'PY'
 import sys
 import yaml
-with open(sys.argv[1], "r", encoding="utf-8") as stream:
-    value = yaml.safe_load(stream)
-print(value["system"]["hostname"])
+
+path = sys.argv[1]
+try:
+    with open(path, "r", encoding="utf-8") as stream:
+        value = yaml.safe_load(stream)
+    if not isinstance(value, dict) or not isinstance(value.get("system"), dict):
+        raise ValueError("ожидается объект с разделом system")
+    hostname = value["system"].get("hostname")
+    if not isinstance(hostname, str):
+        raise ValueError("system.hostname должен быть строкой")
+except (OSError, UnicodeError, yaml.YAMLError, ValueError) as exc:
+    raise SystemExit(f"{path}: ошибка конфигурации: {exc}") from exc
+print(hostname)
 PY
-)"
+)"; then
+            die "Исправьте config.yaml; существующий файл не изменён. Инструкция восстановления — в README."
+        fi
     else
         hostname="$(sed -n 's/^  hostname:[[:space:]]*//p' "$DATA_DIR/config.yaml" |
             tr -d '"'\'' ' | head -n 1)"
     fi
     [[ "$hostname" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$ ]] ||
-        die "Недопустимый hostname из config.yaml: $hostname"
+        die "Не найден или недопустим system.hostname в $DATA_DIR/config.yaml. Существующий файл не изменён; см. README."
     if [ "$(hostname)" != "$hostname" ]; then
         hostnamectl set-hostname "$hostname"
     fi
