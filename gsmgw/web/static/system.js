@@ -91,7 +91,7 @@
     const pending = Boolean(state.pending);
     updateRunning = running;
     updatePending = pending;
-    updateForm.hidden = pending;
+    updateForm.hidden = pending && !running && !updateSubmitted;
     confirmForm.hidden = !pending || running || updateSubmitted;
     updateButton.disabled = !configured || running || pending || updateSubmitted;
     updateButton.textContent = "Обновить ПО";

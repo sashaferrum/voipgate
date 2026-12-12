@@ -98,7 +98,7 @@
       <input type="hidden" name="action" value="update-confirm">
       <button type="submit">Подтвердить обновление</button>
     </form>
-    <form id="update-form" method="post" {% if update_state.get("pending") %}hidden{% endif %}>
+    <form id="update-form" method="post" {% if update_state.get("pending") and not update_state.get("running") %}hidden{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="update">
       <button type="submit" {% if not update_state.get("configured") or update_state.get("running") or update_state.get("pending") %}disabled{% endif %}>Обновить ПО</button>

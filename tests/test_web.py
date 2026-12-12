@@ -472,6 +472,27 @@ def test_update_button_is_disabled_without_changing_its_label(tmp_path, monkeypa
     assert "Обновление выполняется…" not in page
 
 
+def test_update_button_stays_visible_while_pending_update_checks_services(tmp_path, monkeypatch):
+    app, client, _, _ = _client(tmp_path)
+    monkeypatch.setattr(
+        app.extensions["gsmgw_gateway"],
+        "security_control",
+        lambda _payload: {
+            "configured": True,
+            "pending": True,
+            "running": True,
+        },
+    )
+
+    page = client.get("/system").get_data(as_text=True)
+    update_form = re.search(r'<form id="update-form"[^>]*>', page)
+    confirm_form = re.search(r'<form id="update-confirm-form"[^>]*>', page)
+
+    assert update_form is not None and "hidden" not in update_form.group()
+    assert confirm_form is not None and "hidden" in confirm_form.group()
+    assert 'disabled>Обновить ПО</button>' in page
+
+
 def test_system_page_shows_update_success_date(tmp_path, monkeypatch):
     app, client, _, _ = _client(tmp_path)
     revision = "5f4dac41c668492f4502b62d8ab2ac0b1dad2fdb"
