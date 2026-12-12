@@ -8,8 +8,8 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="network">
     <label>TLS порт<input type="number" name="tls_port" min="1" max="65535" value="{{ config.get('sip', {}).get('tls_port', 5061) }}" required></label>
-    <label>Внешний адрес (IP/DNS, пусто — прямой IP)<input name="external_address" value="{{ config.get('sip', {}).get('external_address') or '' }}"></label>
-    <label>Локальная сеть CIDR<input name="local_net" value="{{ config.get('sip', {}).get('local_net') or '' }}"></label>
+    <label>Внешний адрес<br>(IP/DNS, пусто - прямой IP)<input name="external_address" value="{{ config.get('sip', {}).get('external_address') or '' }}"></label>
+    <label>Локальная сеть CIDR<br>(например, 192.168.1.0/24)<input name="local_net" value="{{ config.get('sip', {}).get('local_net') or '' }}"></label>
     <label>RTP от<input type="number" name="rtp_start" min="1024" max="65535" value="{{ config.get('sip', {}).get('rtp_start', 10000) }}" required></label>
     <label>RTP до<input type="number" name="rtp_end" min="1024" max="65535" value="{{ config.get('sip', {}).get('rtp_end', 10100) }}" required></label>
     <button type="submit">Сохранить сеть</button>
@@ -26,7 +26,7 @@
 {% set network = config.get("system", {}).get("network", {}) %}
 <section class="card">
   <h2>Wi-Fi и маршрут в интернет</h2>
-  <p>Проводное подключение остаётся доступным для веб-интерфейса. При включённом Wi-Fi весь исходящий трафик использует Wi-Fi; при его потере автоматического перехода на проводной интернет нет.</p>
+  <p>Проводное подключение остаётся доступным для веб-интерфейса. При включённом Wi-Fi весь исходящий трафик использует Wi-Fi; при его потере автоматического перехода на проводной интернет нет. Поддерживаются сети WPA/WPA2-Personal.</p>
   <form method="post" class="grid form-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="wifi">
