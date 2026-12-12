@@ -196,6 +196,16 @@ class TransactionTests(unittest.TestCase):
         self.assertFalse(self.install.is_symlink())
         self.assertFalse(updater.read_json(self.fd, updater.PENDING))
 
+    def test_failed_download_restores_restrictive_umask(self):
+        previous_umask = os.umask(0o077)
+        try:
+            with patch.object(updater, "command", side_effect=updater.UpdateError("download failed")):
+                with self.assertRaisesRegex(updater.UpdateError, "download failed"):
+                    updater.apply(self.fd)
+            self.assertEqual(os.umask(0o077), 0o077)
+        finally:
+            os.umask(previous_umask)
+
     def test_low_disk_space_fails_before_download(self):
         with patch.object(updater.shutil, "disk_usage", return_value=SimpleNamespace(free=1)), \
              patch.object(updater, "command", side_effect=self.command):
@@ -233,10 +243,17 @@ class TransactionTests(unittest.TestCase):
 
     def test_dependency_changes_use_new_venv_without_automatic_rollback(self):
         self.changed_dependencies = True
-        with patch.object(updater, "command", side_effect=self.command), \
-             patch.object(updater, "restart"), patch.object(updater, "health"):
-            updater.apply(self.fd)
+        previous_umask = os.umask(0o077)
+        try:
+            with patch.object(updater, "command", side_effect=self.command), \
+                 patch.object(updater, "restart"), patch.object(updater, "health"):
+                updater.apply(self.fd)
+        finally:
+            os.umask(previous_umask)
         self.assertTrue(any("pip" in args and "--no-cache-dir" in args for args in self.commands))
+        self.assertEqual((self.install / "venv" / "bin").stat().st_mode & 0o777, 0o755)
+        self.assertEqual((self.install / "venv" / "bin" / "python").stat().st_mode & 0o777, 0o644)
+        self.assertEqual((self.data / updater.BACKUP).stat().st_mode & 0o777, 0o600)
         self.assertTrue(updater.read_json(self.fd, updater.MANUAL))
         self.assertFalse(updater.read_json(self.fd, updater.PENDING))
 
@@ -281,6 +298,15 @@ class TransactionTests(unittest.TestCase):
         self.assertTrue((self.install / "gsmgw" / "web" / "old.py").exists())
 
     def test_real_git_checkout_copies_repository_files(self):
+        import pwd
+
+        try:
+            unprivileged = pwd.getpwnam("nobody")
+        except KeyError:
+            self.skipTest("Требуется непривилегированный пользователь nobody")
+        self.root.chmod(0o755)
+        (self.install / "venv" / "bin" / "python").chmod(0o755)
+        self.releases.mkdir(mode=0o700)
         repository = self.root / "repository"
         shutil.copytree(self.install, repository, ignore=shutil.ignore_patterns("venv"))
         (repository / "README.md").write_text("new readme", encoding="utf-8")
@@ -297,14 +323,29 @@ class TransactionTests(unittest.TestCase):
             self.commands.append(args)
             if args[0] == "git":
                 return original_command(args, **kwargs)
+            if args[0] == "systemd-run":
+                candidate = Path(next(arg.removeprefix("WorkingDirectory=") for arg in args
+                                      if arg.startswith("WorkingDirectory=")))
+                subprocess.run(
+                    ["/bin/sh", "-c", 'cd "$1" && test -r README.md && test -x venv/bin/python',
+                     "sh", str(candidate)],
+                    user=unprivileged.pw_uid, group=unprivileged.pw_gid, extra_groups=(),
+                    check=True, capture_output=True,
+                )
             return ""
 
-        with patch.object(updater, "source", return_value=(repository.as_uri(), "main")), \
-             patch.object(updater, "command", side_effect=commands), \
-             patch.object(updater, "restart"), patch.object(updater, "health"):
-            updater.apply(self.fd)
+        previous_umask = os.umask(0o077)
+        try:
+            with patch.object(updater, "source", return_value=(repository.as_uri(), "main")), \
+                 patch.object(updater, "command", side_effect=commands), \
+                 patch.object(updater, "restart"), patch.object(updater, "health"):
+                updater.apply(self.fd)
+            self.assertEqual(os.umask(0o077), 0o077)
+        finally:
+            os.umask(previous_umask)
         self.assertEqual((self.install / "README.md").read_text(encoding="utf-8"), "new readme")
         self.assertTrue(updater.read_json(self.fd, updater.PENDING))
+        self.assertEqual((self.data / updater.BACKUP).stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

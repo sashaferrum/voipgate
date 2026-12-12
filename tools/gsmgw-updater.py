@@ -570,6 +570,15 @@ def health(timeout: int = 90) -> None:
     raise UpdateError("Проверка служб после обновления не пройдена.")
 
 
+@contextlib.contextmanager
+def release_umask():
+    previous = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
 def apply(fd: int) -> None:
     url, branch = source(fd)
     verify_guard()
@@ -581,6 +590,7 @@ def apply(fd: int) -> None:
     info = RELEASES.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
         raise UpdateError("Небезопасный каталог версий приложения.")
+    RELEASES.chmod(0o755)
     keep = {INSTALL.resolve().name} if INSTALL.is_symlink() else set()
     previous = read_json(fd, STATUS).get("previous")
     if isinstance(previous, str):
@@ -591,7 +601,7 @@ def apply(fd: int) -> None:
     prune_releases(keep)
     require_space(512 * 1024 * 1024)
     write_json(fd, STATUS, {"message": "Загрузка и проверка обновления.", "pending": False})
-    with tempfile.TemporaryDirectory(prefix="download-", dir=RELEASES) as tmp:
+    with release_umask(), tempfile.TemporaryDirectory(prefix="download-", dir=RELEASES) as tmp:
         marker = Path(tmp) / ".gsmgw-download"
         with marker.open("wb") as stream:
             stream.write(b"gsmgw-download-v1\n")
