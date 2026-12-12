@@ -26,12 +26,29 @@ def test_reboot_helper_requests_nonblocking_reboot(monkeypatch):
 
 def test_update_helper_checks_source_before_starting_service(monkeypatch):
     calls = []
-    monkeypatch.setattr(security_control, "run", lambda args: calls.append(args))
+    def run(args):
+        calls.append(args)
+        return SimpleNamespace(stdout='{"update_available": true}')
+    monkeypatch.setattr(security_control, "run", run)
     assert security_control.handle({"action": "update"}) == {}
     assert calls == [
         ["/usr/bin/python3", "/usr/local/libexec/gsmgw-updater.py", "check"],
         ["systemctl", "start", "--no-block", "gsmgw-update.service"],
     ]
+
+
+def test_update_helper_does_not_start_service_when_commit_is_current(monkeypatch):
+    calls = []
+    def run(args):
+        calls.append(args)
+        return SimpleNamespace(stdout='{"update_available": false}')
+    monkeypatch.setattr(security_control, "run", run)
+
+    assert security_control.handle({"action": "update"}) == {
+        "unchanged": True,
+        "message": "Обновление не требуется.",
+    }
+    assert calls == [["/usr/bin/python3", "/usr/local/libexec/gsmgw-updater.py", "check"]]
 
 
 def test_update_helper_does_not_start_if_check_fails(monkeypatch):

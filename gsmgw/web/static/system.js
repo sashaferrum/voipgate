@@ -6,8 +6,6 @@
 
   const message = document.getElementById("update-message");
   const error = document.getElementById("update-error");
-  const commit = document.getElementById("update-commit");
-  const commitLink = document.getElementById("update-commit-link");
   const updateButton = updateForm.querySelector("button");
   const activeStatusPollMs = 5000;
   const pendingStatusPollMs = 30000;
@@ -24,6 +22,33 @@
   function showError(text) {
     error.textContent = text;
     error.hidden = !text;
+  }
+
+  function showMessage(text, url = "") {
+    message.title = text;
+    let commitUrl = "";
+    try {
+      const parsedUrl = new URL(url);
+      if (parsedUrl.protocol === "https:" && parsedUrl.hostname === "github.com" &&
+          !parsedUrl.username && !parsedUrl.password && !parsedUrl.port) {
+        commitUrl = parsedUrl.href;
+      }
+    } catch {
+      commitUrl = "";
+    }
+    if (!commitUrl) {
+      message.textContent = text;
+      return;
+    }
+    const success = "Успешное обновление";
+    const linkedText = text.startsWith(success) ? success : text;
+    const link = document.createElement("a");
+    link.href = commitUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.title = "Открыть коммит на GitHub";
+    link.textContent = linkedText;
+    message.replaceChildren(link, document.createTextNode(text.slice(linkedText.length)));
   }
 
   function scheduleStatusRefresh(delay) {
@@ -65,27 +90,12 @@
     ) {
       updateSubmitted = false;
     }
-    if (state.message) message.textContent = state.message;
-    else if (state.running || updateSubmitted) message.textContent = "Обновление выполняется…";
-    else message.textContent = "Обновление не выполняется.";
+    if (state.message) showMessage(state.message, state.commit_url);
+    else if (state.running || updateSubmitted) showMessage("Обновление выполняется…");
+    else showMessage("Обновление не выполняется.");
 
     const stateError = state.error || state.configuration_error || "";
     showError(stateError);
-    let commitUrl = "";
-    try {
-      const parsedUrl = new URL(state.commit_url);
-      if (parsedUrl.protocol === "https:" && parsedUrl.hostname === "github.com") {
-        commitUrl = parsedUrl.href;
-      }
-    } catch {
-      commitUrl = "";
-    }
-    if (commitUrl) {
-      commitLink.href = commitUrl;
-      commit.hidden = false;
-    } else {
-      commit.hidden = true;
-    }
 
     const running = Boolean(state.running);
     const pending = Boolean(state.pending);
@@ -139,9 +149,9 @@
         initialUpdateMessage = message.textContent;
         observedRunning = false;
       }
-      message.textContent = form === updateForm
+      showMessage(form === updateForm
         ? "Запуск обновления…"
-        : "Подтверждение обновления…";
+        : "Подтверждение обновления…");
       showError("");
       try {
         const response = await fetch(panel.dataset.actionUrl, {
@@ -151,10 +161,17 @@
         });
         const result = await readJson(response);
         if (!response.ok) throw new Error(result.error || "Операция обновления не выполнена.");
+        if (form === updateForm && result.unchanged) {
+          updateSubmitted = false;
+          updateButton.disabled = !configured || updateRunning || updatePending;
+          showMessage(result.message || "Обновление не требуется.");
+          scheduleStatusRefresh(2500);
+          return;
+        }
         await refreshStatus();
       } catch (requestError) {
         updateSubmitted = false;
-        message.textContent = "Не удалось выполнить операцию обновления.";
+        showMessage("Не удалось выполнить операцию обновления.");
         showError(requestError.message);
         button.disabled = false;
       }

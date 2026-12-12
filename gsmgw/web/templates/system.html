@@ -87,11 +87,10 @@
     <h2>Обслуживание</h2>
     <h3>Обновление ПО</h3>
     <div id="update-panel" data-status-url="{{ url_for('web.update_status') }}" data-action-url="{{ url_for('web.update_action') }}" data-configured="{{ 'true' if update_state.get('configured') else 'false' }}">
-      <p id="update-message" role="status" aria-live="polite">{{ update_state.get("message", "Состояние проверяется…") }}</p>
+      {% set update_message = update_state.get("message") or "Состояние проверяется…" %}
+      {% set commit_url = update_state.get("commit_url") or "" %}
+      <p id="update-message" role="status" aria-live="polite" title="{{ update_message }}">{% if commit_url.startswith("https://github.com/") %}{% if update_message.startswith("Успешное обновление") %}<a href="{{ commit_url }}" target="_blank" rel="noopener noreferrer" title="Открыть коммит на GitHub">Успешное обновление</a>{{ update_message["Успешное обновление"|length:] }}{% else %}<a href="{{ commit_url }}" target="_blank" rel="noopener noreferrer" title="Открыть коммит на GitHub">{{ update_message }}</a>{% endif %}{% else %}{{ update_message }}{% endif %}</p>
       <p id="update-error" class="notice error" role="alert" {% if not update_state.get("error") and not update_state.get("configuration_error") %}hidden{% endif %}>{{ update_state.get("error") or update_state.get("configuration_error", "") }}</p>
-      <p id="update-commit" {% if not update_state.get("commit_url") %}hidden{% endif %}>
-        <a id="update-commit-link" href="{{ update_state.get('commit_url', '') }}" target="_blank" rel="noopener noreferrer">Коммит на GitHub</a>
-      </p>
     </div>
     <form id="update-confirm-form" method="post" {% if not update_state.get("pending") or update_state.get("running") %}hidden{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

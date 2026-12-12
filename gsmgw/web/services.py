@@ -52,7 +52,7 @@ def _last_full_flush(path: Path) -> str:
         timestamp = int(path.read_text(encoding="ascii").strip())
         if timestamp < 1577836800:
             raise ValueError("Некорректное время сохранения")
-        return datetime.fromtimestamp(timestamp).strftime("%y-%m-%d %H:%M:%S")
+        return datetime.fromtimestamp(timestamp).strftime("%y-%m-%d / %H:%M:%S")
     except FileNotFoundError:
         return "нет данных"
     except (OSError, ValueError, OverflowError) as exc:
@@ -934,11 +934,15 @@ class Gateway:
             not command
             or len(command) > 160
             or not command.isascii()
-            or any(char in command for char in "\r\n;")
+            or any(ord(char) < 32 or ord(char) == 127 or char == ";" for char in command)
         ):
             raise GatewayError("Команда AT содержит недопустимые символы или слишком длинная.")
-        result = self.asterisk_cli(f"quectel cmd {modem} {command}")
-        return self._require_cli_success(result, f"quectel cmd {modem}")
+        escaped = command.replace("\\", "\\\\").replace('"', '\\"').replace(" ", "\\ ")
+        result = self.asterisk_cli(f"quectel cmd {modem} {escaped}")
+        output = self._require_cli_success(result, f"quectel cmd {modem}")
+        if "AT command queued" not in output:
+            raise GatewayError(f"Не удалось поставить AT-команду в очередь для {modem}.")
+        return output
 
     def status(self, config: dict[str, Any] | None = None) -> dict[str, Any]:
         if config is None:

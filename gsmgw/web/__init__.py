@@ -430,7 +430,10 @@ def create_app(
                 gateway_service.modem_command(
                     modem, f'AT+QCFG="nwscanmode",{modes[mode]}'
                 )
-                flash("Команда смены режима сети отправлена.", "success")
+                flash(
+                    "Команда смены режима поставлена в очередь; драйвер не подтверждает применение.",
+                    "success",
+                )
             elif action == "pin":
                 gateway_service.ensure_idle()
                 pin = request.form.get("pin", "")
@@ -457,8 +460,8 @@ def create_app(
                     )
                 if command not in _SAFE_AT_COMMANDS:
                     gateway_service.ensure_idle()
-                output = gateway_service.modem_command(modem, command)
-                flash(f"Ответ модема: {output or 'команда отправлена'}", "success")
+                gateway_service.modem_command(modem, command)
+                flash("AT-команда поставлена в очередь; ответ модема недоступен.", "success")
             elif action == "sim-number":
                 number = request.form.get("sim_number", "").strip()
                 if number and not re.fullmatch(r"\+?[0-9]{5,20}", number):
@@ -888,8 +891,11 @@ def create_app(
                     gateway_service.security_control({"action": "shutdown"})
                     flash("Запрос на выключение отправлен.", "success")
                 elif action == "update":
-                    gateway_service.security_control({"action": "update"})
-                    flash("Обновление запущено. Дождитесь восстановления веб-интерфейса.", "success")
+                    update_result = gateway_service.security_control({"action": "update"})
+                    if update_result.get("unchanged"):
+                        flash(update_result.get("message", "Обновление не требуется."), "success")
+                    else:
+                        flash("Обновление запущено. Дождитесь восстановления веб-интерфейса.", "success")
                 elif action == "update-confirm":
                     gateway_service.security_control({"action": "update-confirm"})
                     flash("Обновление подтверждено.", "success")
@@ -934,8 +940,8 @@ def create_app(
         if action not in {"update", "update-confirm"}:
             return jsonify({"error": "Неизвестная операция обновления."}), 400
         try:
-            get_gateway().security_control({"action": action})
-            return jsonify({"ok": True})
+            result = get_gateway().security_control({"action": action})
+            return jsonify({"ok": True, **result})
         except GatewayError as exc:
             return jsonify({"error": str(exc)}), 400
 

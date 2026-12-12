@@ -104,7 +104,15 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
         }
         return data
     if action == "update":
-        run(["/usr/bin/python3", "/usr/local/libexec/gsmgw-updater.py", "check"])
+        checked = run(["/usr/bin/python3", "/usr/local/libexec/gsmgw-updater.py", "check"])
+        try:
+            result = json.loads(checked.stdout)
+        except (AttributeError, TypeError, json.JSONDecodeError) as exc:
+            raise RuntimeError("Некорректный ответ проверки обновления.") from exc
+        if not isinstance(result, dict) or type(result.get("update_available")) is not bool:
+            raise RuntimeError("Некорректный ответ проверки обновления.")
+        if not result["update_available"]:
+            return {"unchanged": True, "message": "Обновление не требуется."}
         run(["systemctl", "start", "--no-block", "gsmgw-update.service"])
         return {}
     if action == "update-confirm":

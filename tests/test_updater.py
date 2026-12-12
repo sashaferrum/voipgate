@@ -122,6 +122,33 @@ class SourceTests(unittest.TestCase):
             (right / "module.py").write_bytes(b"first\nchanged\n")
             self.assertFalse(updater.same_files(left, right))
 
+    def test_equal_installed_and_remote_revisions_mean_no_update(self):
+        revision = "a" * 40
+        with patch.object(updater, "installed_revision", return_value=revision), \
+             patch.object(updater, "source", return_value=("https://github.com/example/repo", "main")), \
+             patch.object(updater, "remote_revision", return_value=revision) as remote:
+            self.assertFalse(updater.update_available(0))
+        remote.assert_called_once_with("https://github.com/example/repo", "main")
+
+    def test_unknown_installed_revision_allows_initial_update_without_remote_comparison(self):
+        with patch.object(updater, "installed_revision", return_value=None), \
+             patch.object(updater, "source") as source, \
+             patch.object(updater, "remote_revision") as remote:
+            self.assertTrue(updater.update_available(0))
+        source.assert_not_called()
+        remote.assert_not_called()
+
+    def test_remote_revision_reads_only_the_selected_branch(self):
+        revision = "b" * 40
+        args = ["git", "ls-remote", "--exit-code", "--heads", "--",
+                "https://github.com/example/repo", "refs/heads/main"]
+        with patch.object(updater, "command", return_value=f"{revision}\trefs/heads/main") as run:
+            self.assertEqual(
+                updater.remote_revision("https://github.com/example/repo", "main"),
+                revision,
+            )
+        run.assert_called_once_with(args, timeout=30)
+
 
 @unittest.skipUnless(os.name == "posix" and os.geteuid() == 0, "Требуется Linux и root во временном каталоге")
 class TransactionTests(unittest.TestCase):

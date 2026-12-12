@@ -245,6 +245,50 @@ def source(fd: int) -> tuple[str, str]:
     return url, branch
 
 
+def installed_revision() -> str | None:
+    if INSTALL.is_symlink():
+        try:
+            current = INSTALL.resolve(strict=True)
+        except OSError as exc:
+            raise UpdateError(f"Не удалось определить установленную версию: {exc}") from exc
+        if current.parent != RELEASES:
+            raise UpdateError("Текущая версия находится вне каталога версий.")
+        match = re.fullmatch(r"v-([a-f0-9]{40,64})-[a-f0-9]{8}", current.name)
+        if not match:
+            raise UpdateError("Не удалось определить commit установленной версии.")
+        return match.group(1)
+    if (INSTALL / ".git").exists():
+        revision = command(["git", "-C", str(INSTALL), "rev-parse", "HEAD"], timeout=10)
+        if re.fullmatch(r"[a-f0-9]{40,64}", revision):
+            return revision
+        raise UpdateError("Некорректный commit установленной версии.")
+    return None
+
+
+def remote_revision(url: str, branch: str) -> str:
+    ref = f"refs/heads/{branch}"
+    output = command(
+        ["git", "ls-remote", "--exit-code", "--heads", "--", url, ref],
+        timeout=30,
+    )
+    revisions = []
+    for line in output.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[1] == ref:
+            revisions.append(fields[0])
+    if len(revisions) != 1 or not re.fullmatch(r"[a-f0-9]{40,64}", revisions[0]):
+        raise UpdateError("Не удалось определить commit ветки обновлений.")
+    return revisions[0]
+
+
+def update_available(fd: int) -> bool:
+    local = installed_revision()
+    if local is None:
+        return True
+    url, branch = source(fd)
+    return local != remote_revision(url, branch)
+
+
 def current_boot_id() -> str | None:
     try:
         value = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
@@ -821,6 +865,7 @@ def main() -> int:
                 if read_json(fd, PENDING):
                     raise UpdateError("Предыдущее обновление ещё не подтверждено.")
                 verify_guard()
+                print(json.dumps({"update_available": update_available(fd)}))
             elif args.action == "apply":
                 apply(fd)
             elif args.action in ("boot", "rollback"):

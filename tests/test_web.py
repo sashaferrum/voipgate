@@ -440,6 +440,7 @@ def test_update_button_starts_and_confirms_through_privileged_helper(tmp_path, m
         if payload["action"] == "update-status":
             return state
         calls.append(payload)
+        return {}
 
     monkeypatch.setattr(app.extensions["gsmgw_gateway"], "security_control", control)
     page = client.get("/system").get_data(as_text=True)
@@ -475,6 +476,27 @@ def test_update_status_and_action_endpoints_return_json(tmp_path, monkeypatch):
     assert response.status_code == 200
     assert response.get_json() == {"ok": True}
     assert calls == [{"action": "update"}]
+
+
+def test_update_action_returns_when_no_update_is_needed(tmp_path, monkeypatch):
+    app, client, _, _ = _client(tmp_path)
+    monkeypatch.setattr(
+        app.extensions["gsmgw_gateway"],
+        "security_control",
+        lambda _payload: {"unchanged": True, "message": "Обновление не требуется."},
+    )
+
+    response = client.post(
+        "/system/update-action",
+        data={"csrf_token": _csrf(client, "/system"), "action": "update"},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "ok": True,
+        "unchanged": True,
+        "message": "Обновление не требуется.",
+    }
 
 
 def test_update_action_endpoint_reports_errors_as_json(tmp_path, monkeypatch):
@@ -553,11 +575,39 @@ def test_system_page_shows_update_success_date(tmp_path, monkeypatch):
                           "commit_url": f"https://github.com/sashaferrum/voipgate/commit/{revision}"},
     )
     page = client.get("/system").get_data(as_text=True)
-    assert "Успешное обновление 26-12-12  /  20:41:13" in page
     assert f'href="https://github.com/sashaferrum/voipgate/commit/{revision}"' in page
-    assert ">Коммит на GitHub</a>" in page
+    assert '>Успешное обновление</a> 26-12-12  /  20:41:13</p>' in page
+    assert 'id="update-commit"' not in page
     assert f">{revision}</a>" not in page
     assert "Системные изменения применяются без автоматического отката." not in page
+
+
+@pytest.mark.parametrize(
+    ("message", "commit_url", "expected"),
+    [
+        ("Успешное обновление 26-12-12 - Требуется перезагрузка",
+         "https://github.com/sashaferrum/voipgate/commit/abc",
+         ">Успешное обновление</a> 26-12-12 - Требуется перезагрузка</p>"),
+        ("Подтвердите обновление в течение 15 минут.",
+         "https://github.com/sashaferrum/voipgate/commit/abc",
+         ">Подтвердите обновление в течение 15 минут.</a></p>"),
+        ("Успешное обновление", "javascript:alert(1)",
+         '>Успешное обновление</p>'),
+        ("Обновление выполняется…", "",
+         '>Обновление выполняется…</p>'),
+    ],
+)
+def test_system_page_update_message_stays_in_one_paragraph(
+    tmp_path, monkeypatch, message, commit_url, expected,
+):
+    app, client, _, _ = _client(tmp_path)
+    monkeypatch.setattr(
+        app.extensions["gsmgw_gateway"], "security_control",
+        lambda _payload: {"configured": True, "message": message, "commit_url": commit_url},
+    )
+    page = client.get("/system").get_data(as_text=True)
+    assert expected in page
+    assert 'id="update-commit"' not in page
 
 
 def test_backup_restores_hardware_and_administrator(tmp_path):
@@ -1036,7 +1086,7 @@ def test_status_shows_last_full_flush_time(tmp_path):
     marker.parent.mkdir()
     marker.write_text(str(int(datetime(2026, 12, 11, 21, 30, 5).timestamp())), encoding="ascii")
     page = client.get("/").get_data(as_text=True)
-    assert '<dt>Логи → SD</dt><dd data-live="system-last-flush">26-12-11 21:30:05</dd>' in page
+    assert '<dt>Логи → SD</dt><dd data-live="system-last-flush">26-12-11 / 21:30:05</dd>' in page
     marker.write_text("invalid", encoding="ascii")
     page = client.get("/").get_data(as_text=True)
     assert '<dd data-live="system-last-flush">недоступно</dd>' in page
@@ -1216,6 +1266,51 @@ def test_modem_at_command_rejects_cli_separators(tmp_path):
     with pytest.raises(GatewayError, match="недопустимые символы"):
         gateway.modem_command("modem1", "AT; core restart now")
     assert calls == []
+
+
+def test_modem_network_mode_preserves_at_quotes_and_does_not_claim_confirmation(tmp_path):
+    calls = []
+
+    def runner(args, **_kwargs):
+        command = args[-1]
+        calls.append(command)
+        if command == "core show channels count":
+            output = "0 active channels\n"
+        elif command.startswith("quectel cmd"):
+            output = '[modem2] \'AT+QCFG="nwscanmode",2\' AT command queued\n'
+        else:
+            output = ""
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    _, client, _, _ = _client(tmp_path, runner)
+    page = client.get("/modems").get_data(as_text=True)
+    assert '<option value="" selected disabled>Выберите режим</option>' in page
+    response = client.post(
+        "/modems/modem2/action",
+        data={"csrf_token": _csrf(client, "/modems"), "action": "network", "mode": "3g"},
+        follow_redirects=True,
+    )
+
+    assert 'quectel cmd modem2 AT+QCFG=\\"nwscanmode\\",2' in calls
+    page = response.get_data(as_text=True)
+    assert "не подтверждает применение" in page
+    assert '<option value="" selected disabled>Выберите режим</option>' in page
+
+
+def test_modem_network_mode_reports_rejected_queue_request(tmp_path):
+    def runner(args, **_kwargs):
+        output = "0 active channels" if args[-1] == "core show channels count" else "[modem2] Device not found"
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    _, client, _, _ = _client(tmp_path, runner)
+    response = client.post(
+        "/modems/modem2/action",
+        data={"csrf_token": _csrf(client, "/modems"), "action": "network", "mode": "3g"},
+        follow_redirects=True,
+    )
+    page = response.get_data(as_text=True)
+    assert "Не удалось поставить AT-команду в очередь" in page
+    assert "Команда смены режима сети отправлена" not in page
 
 
 def test_modem_mutation_fails_closed_when_a_call_is_active(tmp_path):

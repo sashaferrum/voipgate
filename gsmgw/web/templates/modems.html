@@ -30,10 +30,13 @@
       <button class="secondary" type="submit">Мягкий перезапуск модема</button>
     </form>
     <h3>Режим сети</h3>
+    <p class="muted">Выберите новый режим: текущая настройка модема здесь не отображается.
+      Фактическая технология подключения указана в состоянии драйвера.</p>
     <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="network">
-      <select name="mode">
+      <select name="mode" required>
+        <option value="" selected disabled>Выберите режим</option>
         <option value="auto">Авто</option><option value="lte">Только LTE</option>
         <option value="3g">Только 3G</option><option value="2g">Только 2G</option>
       </select>
