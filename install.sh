@@ -574,6 +574,8 @@ prepare_application_data() {
     chmod 660 "$DATA_DIR/config.yaml"
     install -d -o asterisk -g asterisk -m 700 "$secrets"
     install -d -o asterisk -g asterisk -m 750 "$DATA_DIR/cdr" "$DATA_DIR/logs"
+    runuser -u asterisk -- test -w "$DATA_DIR" ||
+        die "Каталог конфигурации недоступен для записи пользователю asterisk: $DATA_DIR"
     runuser -u asterisk -- test -w "$secrets" ||
         die "Каталог секретов недоступен пользователю asterisk: $secrets"
     admin_output="$(

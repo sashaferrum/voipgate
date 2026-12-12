@@ -504,6 +504,42 @@ def restart() -> None:
         command(["systemctl", "restart", unit], timeout=120)
 
 
+def repair_data_permissions(data_root: Path | None = None) -> None:
+    if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
+        raise UpdateError("Безопасное восстановление прав поддерживается только в Linux.")
+    try:
+        import grp
+
+        if data_root is None:
+            data_root = DATA_ROOT
+        group_id = grp.getgrnam("asterisk").gr_gid
+        directory_fd = os.open(
+            data_root,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+        )
+        try:
+            os.fchown(directory_fd, 0, group_id)
+            os.fchmod(directory_fd, 0o2770)
+            config_fd = os.open(
+                "config.yaml",
+                os.O_RDWR | os.O_NOFOLLOW,
+                dir_fd=directory_fd,
+            )
+            try:
+                if not stat.S_ISREG(os.fstat(config_fd).st_mode):
+                    raise UpdateError("/data/gsmgw/config.yaml должен быть обычным файлом.")
+                os.fchown(config_fd, 0, group_id)
+                os.fchmod(config_fd, 0o660)
+                os.fsync(config_fd)
+            finally:
+                os.close(config_fd)
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except (OSError, KeyError) as exc:
+        raise UpdateError(f"Не удалось восстановить права /data/gsmgw: {exc}") from exc
+
+
 def restore(fd: int, *, boot: bool, manual: bool = False) -> bool:
     record = MANUAL if manual else PENDING
     pending = read_json(fd, record)
@@ -527,6 +563,7 @@ def restore(fd: int, *, boot: bool, manual: bool = False) -> bool:
         os.stat(HOST_BACKUP, dir_fd=fd, follow_symlinks=False)
         host_restored = restore_host(fd, previous, candidate)
         restore_data(fd)
+        repair_data_permissions()
         if INSTALL.is_dir() and not INSTALL.is_symlink():
             if old != "original" or (RELEASES / old).exists():
                 raise UpdateError("Неоднозначное состояние предыдущей версии.")
@@ -713,6 +750,7 @@ def apply(fd: int) -> None:
             command(["systemctl", "daemon-reload"])
         if risky:
             refresh_units(previous, candidate, early)
+        repair_data_permissions()
         restart()
         health()
         if risky:

@@ -171,8 +171,14 @@ class TransactionTests(unittest.TestCase):
         self.fail_dependencies = False
         self.changed_dependencies = False
         self.fail_unit_validation = False
+        self.group_patch = patch.dict(
+            "sys.modules",
+            {"grp": SimpleNamespace(getgrnam=lambda _name: SimpleNamespace(gr_gid=1234))},
+        )
+        self.group_patch.start()
 
     def tearDown(self):
+        self.group_patch.stop()
         os.close(self.fd)
         for item in reversed(self.patches):
             item.stop()
@@ -200,6 +206,38 @@ class TransactionTests(unittest.TestCase):
         elif self.fail_unit_validation and args[0] == "systemd-analyze":
             raise updater.UpdateError("invalid unit")
         return ""
+
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() == 0, "Требуется Linux и root во временном каталоге")
+    def test_repair_data_permissions_restores_write_access(self):
+        os.chown(self.data_root, 0, 0)
+        self.data_root.chmod(0o755)
+        config_path = self.data_root / "config.yaml"
+        os.chown(config_path, 0, 0)
+        config_path.chmod(0o640)
+
+        updater.repair_data_permissions(self.data_root)
+
+        directory_info = self.data_root.stat()
+        config_info = config_path.stat()
+        self.assertEqual(directory_info.st_uid, 0)
+        self.assertEqual(directory_info.st_gid, 1234)
+        self.assertEqual(directory_info.st_mode & 0o7777, 0o2770)
+        self.assertEqual(config_info.st_uid, 0)
+        self.assertEqual(config_info.st_gid, 1234)
+        self.assertEqual(config_info.st_mode & 0o777, 0o660)
+
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() == 0, "Требуется Linux и root во временном каталоге")
+    def test_repair_data_permissions_rejects_symlink_config(self):
+        config_path = self.data_root / "config.yaml"
+        config_path.unlink()
+        target = self.root / "outside-config"
+        target.write_text("unchanged", encoding="utf-8")
+        config_path.symlink_to(target)
+
+        with self.assertRaises(updater.UpdateError):
+            updater.repair_data_permissions(self.data_root)
+
+        self.assertEqual(target.read_text(encoding="utf-8"), "unchanged")
 
     def test_success_and_boot_rollback_restore_original(self):
         with patch.object(updater, "command", side_effect=self.command), \
