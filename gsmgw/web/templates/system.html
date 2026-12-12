@@ -36,7 +36,7 @@
     </label>
     <label>Имя сети (SSID)<input name="wifi_ssid" maxlength="32" value="{{ network.get('wifi_ssid') or '' }}" autocomplete="off"></label>
     <label>Пароль Wi-Fi<input type="password" name="wifi_password" autocomplete="new-password"></label>
-    <p class="muted">Оставьте пароль пустым, чтобы сохранить ранее заданный. Поддерживаются сети WPA/WPA2-Personal.</p>
+    <p class="muted">Оставьте пароль пустым, чтобы сохранить ранее заданный.</p>
     <label class="check">
       <input type="checkbox" name="forget_wifi_password" value="yes">
       Удалить сохранённый пароль (только при выключенном Wi-Fi)
