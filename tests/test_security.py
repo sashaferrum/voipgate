@@ -16,6 +16,13 @@ def test_shutdown_helper_requests_nonblocking_poweroff(monkeypatch):
     assert calls == [["systemctl", "poweroff", "--no-block"]]
 
 
+def test_reboot_helper_requests_nonblocking_reboot(monkeypatch):
+    calls = []
+    monkeypatch.setattr(security_control, "run", lambda args: calls.append(args))
+    assert security_control.handle({"action": "reboot"}) == {}
+    assert calls == [["systemctl", "reboot", "--no-block"]]
+
+
 def test_update_helper_checks_source_before_starting_service(monkeypatch):
     calls = []
     monkeypatch.setattr(security_control, "run", lambda args: calls.append(args))

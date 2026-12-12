@@ -340,6 +340,48 @@ def test_shutdown_reports_helper_errors(tmp_path, monkeypatch):
     assert "Выключение отклонено." in response.get_data(as_text=True)
 
 
+def test_reboot_requires_confirmation_and_uses_privileged_helper(tmp_path, monkeypatch):
+    app, client, _, _ = _client(tmp_path)
+    calls = []
+
+    def control(payload):
+        if payload["action"] == "update-status":
+            return {"configured": False}
+        calls.append(payload)
+        return {}
+
+    monkeypatch.setattr(app.extensions["gsmgw_gateway"], "security_control", control)
+    csrf = _csrf(client, "/system")
+    response = client.post("/system", data={
+        "csrf_token": csrf, "action": "reboot", "confirm_reboot": "reboot",
+    }, follow_redirects=True)
+    assert "Введите REBOOT для подтверждения." in response.get_data(as_text=True)
+    assert calls == []
+
+    response = client.post("/system", data={
+        "csrf_token": csrf, "action": "reboot", "confirm_reboot": "REBOOT",
+    }, follow_redirects=True)
+    assert "Запрос на перезагрузку отправлен." in response.get_data(as_text=True)
+    assert calls == [{"action": "reboot"}]
+
+
+def test_reboot_reports_helper_errors(tmp_path, monkeypatch):
+    app, client, _, _ = _client(tmp_path)
+
+    def control(payload):
+        if payload["action"] == "reboot":
+            raise GatewayError("Перезагрузка отклонена.")
+        return {"configured": False}
+
+    monkeypatch.setattr(app.extensions["gsmgw_gateway"], "security_control", control)
+    response = client.post("/system", data={
+        "csrf_token": _csrf(client, "/system"),
+        "action": "reboot",
+        "confirm_reboot": "REBOOT",
+    }, follow_redirects=True)
+    assert "Перезагрузка отклонена." in response.get_data(as_text=True)
+
+
 def test_update_button_starts_and_confirms_through_privileged_helper(tmp_path, monkeypatch):
     app, client, _, _ = _client(tmp_path)
     calls = []

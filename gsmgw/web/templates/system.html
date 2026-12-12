@@ -69,13 +69,13 @@
   </form>
 </section>
 <section class="grid two">
-  <article class="card">
+  <article class="card ram-logs-card">
     <h2>Журналы в RAM</h2>
     {% for name, contents in logs.items() %}
       <details><summary>{{ name }}</summary><pre class="log">{{ contents }}</pre></details>
     {% endfor %}
     <p class="muted">Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке.</p>
-    <form method="post">
+    <form class="flush-form" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="flush">
       <button class="secondary" type="submit">Сохранить логи и журнал звонков диск</button>

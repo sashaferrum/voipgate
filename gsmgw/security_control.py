@@ -101,6 +101,9 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
     if action == "shutdown":
         run(["systemctl", "poweroff", "--no-block"])
         return {}
+    if action == "reboot":
+        run(["systemctl", "reboot", "--no-block"])
+        return {}
     if action == "status":
         ufw = run(["ufw", "status"]).stdout
         if "Status: active" in ufw:

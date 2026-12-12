@@ -846,15 +846,7 @@ def create_app(
                 elif action == "reboot":
                     if request.form.get("confirm_reboot") != "REBOOT":
                         raise GatewayError("Введите REBOOT для подтверждения.")
-                    result = runner(
-                        ["systemctl", "reboot"],
-                        capture_output=True,
-                        text=True,
-                        timeout=10,
-                        check=False,
-                    )
-                    if result.returncode:
-                        raise GatewayError(result.stderr.strip() or "Перезагрузка отклонена.")
+                    gateway_service.security_control({"action": "reboot"})
                     flash("Запрос на перезагрузку отправлен.", "success")
                 elif action == "shutdown":
                     if request.form.get("confirm_shutdown") != "SHUTDOWN":
