@@ -3,19 +3,32 @@
 {% block content %}
 <h1>Абоненты SIP</h1>
 {% if new_password %}
-<div class="notice success"><strong>Пароль показан один раз — сохраните его сейчас:</strong>
-  <code id="new-password">{{ new_password }}</code>
-  <button type="button" class="secondary" id="copy-password">Скопировать</button>
+<div class="notice success subscriber-credentials" id="subscriber-credentials">
+  <div class="subscriber-credentials-heading">
+    <strong>Пароль показан один раз — сохраните его сейчас:</strong>
+    <button type="button" class="subscriber-credentials-close" id="close-credentials" aria-label="Закрыть плитку с паролем">×</button>
+  </div>
+  <div class="subscriber-password">
+    <code id="new-password">{{ new_password }}</code>
+    <button type="button" class="secondary" id="copy-password">Скопировать</button>
+  </div>
   <span id="copy-result" role="status"></span>
   {% if qr_image %}
-  <p>Для добавления учётной записи отсканируйте QR-код в Sipnetic. Сервер: {{ qr_server }}.</p>
-  <img src="data:image/svg+xml;base64,{{ qr_image }}" alt="QR-код настройки Sipnetic" width="240" height="240" style="background: white; max-width: 100%; height: auto">
-  <p>QR-код содержит пароль: не показывайте его посторонним. Проверьте адрес сервера.</p>
+  <div class="subscriber-qr">
+    <img src="data:image/svg+xml;base64,{{ qr_image }}" alt="QR-код настройки Sipnetic" width="240" height="240">
+    <div>
+      <p>Для добавления учётной записи отсканируйте QR-код в Sipnetic. Сервер: {{ qr_server }}.</p>
+      <p>QR-код содержит пароль: не показывайте его посторонним. Проверьте адрес сервера.</p>
+    </div>
+  </div>
   {% else %}
   <p>Не удалось создать QR-код: параметры SIP-сервера недоступны.</p>
   {% endif %}
 </div>
 <script>
+document.getElementById('close-credentials').addEventListener('click', () => {
+  document.getElementById('subscriber-credentials').remove();
+});
 document.getElementById('copy-password').addEventListener('click', async () => {
   const text = document.getElementById('new-password').textContent;
   const result = document.getElementById('copy-result');
