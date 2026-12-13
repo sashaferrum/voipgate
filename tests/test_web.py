@@ -19,10 +19,18 @@ from werkzeug.security import check_password_hash
 from gsmgw.core.config import load_config
 from gsmgw.web import _valid_imei, create_app, initialize_admin, initialize_default_admin
 from gsmgw.web.services import (
-    Gateway, GatewayError, _format_asterisk_uptime, _modem_summary, _network_status, route_label, cpu_load, system_metrics,
+    Gateway, GatewayError, _format_asterisk_uptime, _modem_summary, _network_status,
+    _watchdog_rows, route_label, cpu_load, system_metrics,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_watchdog_shows_power_persistence_error():
+    rows = _watchdog_rows({
+        "available": True, "last_feed": "now", "power_state_error": "ошибка записи",
+    })
+    assert rows[0] == {"name": "Watchdog", "status": "Тревога"}
 
 
 def test_initial_admin_password_is_created_once(tmp_path):

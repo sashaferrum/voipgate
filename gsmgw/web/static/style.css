@@ -34,7 +34,7 @@ h3 { margin-bottom: .4rem; font-size: 1rem; }
 .incoming-subscriber { overflow-wrap: anywhere; }
 .incoming-list-actions { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; margin: .5rem 0; }
 .incoming-list-actions button { margin: 0; }
-.incoming-timeout { max-width: 20rem; }
+.incoming-timeout { max-width: 35rem; }
 .form-grid { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); align-items: end; }
 .card {
   background: #fff; border: 1px solid #d6e0e6; border-radius: 8px;

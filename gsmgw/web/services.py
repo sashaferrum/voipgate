@@ -244,7 +244,8 @@ def _watchdog_rows(watchdog: dict[str, Any]) -> list[dict[str, str]]:
         "name": "Watchdog",
         "status": (
             "Тревога"
-            if recovery.get("degraded") or recovery.get("feeding") is False
+            if (watchdog.get("power_state_error") or recovery.get("degraded")
+                or recovery.get("feeding") is False)
             else "ОК"
             if watchdog.get("last_feed")
             else "Нет данных"
@@ -911,7 +912,7 @@ class Gateway:
                 client.settimeout(3)
                 client.connect(str(self.watchdog_socket))
                 client.sendall(f"{modem} {action}\n".encode("ascii"))
-                response = client.recv(128).decode("ascii", errors="replace").strip()
+                response = client.recv(1024).decode("utf-8", errors="replace").strip()
         except OSError as exc:
             raise GatewayError(f"Сокет управления watchdog недоступен: {exc}") from exc
         if response != "ok":
