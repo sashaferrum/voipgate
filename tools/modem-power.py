@@ -15,7 +15,7 @@ try:
         client.settimeout(3)
         client.connect("/run/gsmgw/modem.sock")
         client.sendall(f"{args.modem} {args.state}\n".encode("ascii"))
-        response = client.recv(128).decode("ascii").strip()
+        response = client.recv(1024).decode("utf-8", errors="replace").strip()
     if response != "ok":
         raise RuntimeError(response or "пустой ответ демона")
 except (OSError, RuntimeError) as exc:

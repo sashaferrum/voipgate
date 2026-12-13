@@ -13,6 +13,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import ExitStack
@@ -29,6 +30,7 @@ LOG = logging.getLogger("gsmgw-watchdog")
 INTERVAL = 3.0
 START_DELAY = 2.5
 HEALTH_INTERVAL = 20.0
+MODEMS = ("modem1", "modem2")
 
 
 class RecoveryCancelled(RuntimeError):
@@ -37,6 +39,26 @@ class RecoveryCancelled(RuntimeError):
 
 def pin_level(pin: dict[str, Any], enabled: bool) -> bool:
     return enabled == pin["active_high"]
+
+
+def save_power_state(path: Path, states: dict[str, bool]) -> None:
+    fd, temporary = tempfile.mkstemp(prefix=".modem-power.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(states, stream, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        if os.name == "posix":
+            directory = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def notify_ready() -> None:
@@ -74,6 +96,11 @@ class Daemon:
         self.pins = resolve_pins(hardware, gpio)
         self.outputs: dict[str, Output] = {}
         self.states: dict[str, bool] = {}
+        self.power_state_path = config.parent / "modem-power.json"
+        self.desired_states: dict[str, bool] = {}
+        self.power_state_error: str | None = None
+        self.power_result: queue.Queue[str | None] = queue.Queue(maxsize=1)
+        self.power_request: tuple[str, bool, socket.socket] | None = None
         self.running = True
         self.wdi_level = False
         self.last_feed: str | None = None
@@ -101,6 +128,7 @@ class Daemon:
         state = {
             "last_feed": self.last_feed,
             "modems": self.states,
+            "power_state_error": self.power_state_error,
             "health_checks": self.health,
             "recovery": {
                 **self.recovery.status(time.monotonic()),
@@ -126,19 +154,85 @@ class Daemon:
         if self.bootstrap:
             self.outputs["wdi"] = self.gpio.output(*self.pins["wdi"], self.wdi_level)
             self.feed()
-        for index, name in enumerate(("modem1", "modem2")):
+        defaults = {
+            name: self.hardware["modems"][name]["power"]["default_state"] == "on"
+            for name in MODEMS
+        }
+        try:
+            saved = json.loads(self.power_state_path.read_text(encoding="utf-8"))
+            if (not isinstance(saved, dict) or set(saved) != set(MODEMS)
+                    or any(type(saved[name]) is not bool for name in MODEMS)):
+                raise ValueError("ожидаются логические состояния modem1 и modem2")
+            self.desired_states = saved
+        except FileNotFoundError:
+            self.desired_states = defaults
+        except (OSError, ValueError, UnicodeError) as exc:
+            self.power_state_error = f"Не удалось прочитать состояние питания: {exc}"
+            LOG.error("%s; модемы выключены", self.power_state_error)
+            self.desired_states = dict.fromkeys(MODEMS, False)
+        for index, name in enumerate(MODEMS):
             if index:
                 time.sleep(START_DELAY)
             if not self.running:
                 return False
             pin = self.hardware["modems"][name]["power"]
-            state = pin["default_state"] == "on"
+            state = self.desired_states[name]
             self.outputs[name] = self.gpio.output(*self.pins[name], pin_level(pin, state))
             self.states[name] = state
         if not self.bootstrap:
             self.outputs["wdi"] = self.gpio.output(*self.pins["wdi"], self.wdi_level)
         self.feed()
         return True
+
+    def request_power(self, name: str, state: bool, conn: socket.socket) -> None:
+        self.power_request = (name, state, conn)
+        desired = {**self.desired_states, name: state}
+
+        def save() -> None:
+            try:
+                save_power_state(self.power_state_path, desired)
+            except OSError as exc:
+                self.power_result.put(f"Не удалось сохранить состояние питания: {exc}")
+            else:
+                self.power_result.put(None)
+
+        threading.Thread(target=save, daemon=True).start()
+
+    def finish_power_request(self) -> None:
+        if self.power_request is None:
+            return
+        try:
+            error = self.power_result.get_nowait()
+        except queue.Empty:
+            return
+        name, state, conn = self.power_request
+        self.power_request = None
+        if error is None:
+            self.desired_states[name] = state
+            self.generation[name] += 1
+            self.recovery.manual(name)
+            if not self.recovery.persist():
+                LOG.error("%s", self.recovery.degraded)
+            if self.power_cycle is not None and self.power_cycle[0] == name:
+                self.power_cycle = None
+            try:
+                pin = self.hardware["modems"][name]["power"]
+                self.outputs[name].set(pin_level(pin, state))
+            except OSError as exc:
+                error = f"Состояние сохранено, но GPIO не переключён: {exc}"
+            else:
+                self.states[name] = state
+        else:
+            self.power_state_error = error
+        if error:
+            LOG.error("%s", error)
+        self.publish()
+        try:
+            conn.sendall(("error: " + error + "\n" if error else "ok\n").encode("utf-8"))
+        except OSError as exc:
+            LOG.warning("Не удалось ответить клиенту: %s", exc)
+        finally:
+            conn.close()
 
     def start_health_check(self) -> None:
         if self.bootstrap:
@@ -179,7 +273,7 @@ class Daemon:
                     output = _cli("core show channels count")
                     if not re.search(r"^\s*0\s+active channels?\s*$", output, re.I | re.M):
                         raise RecoveryCancelled("Есть активные вызовы или их число неизвестно")
-                    if (not self.states.get(name)
+                    if (not self.states.get(name) or not self.desired_states.get(name)
                             or self.generation[name] != generation[0]
                             or self.asterisk_generation != generation[1]):
                         raise RecoveryCancelled("Состояние модема или Asterisk изменилось")
@@ -247,7 +341,8 @@ class Daemon:
             else:
                 LOG.warning("Asterisk восстановился до аппаратного сброса")
         elif (name and self.generation[name] == generation[0]
-              and self.asterisk_generation == generation[1] and self.states.get(name)):
+              and self.asterisk_generation == generation[1] and self.states.get(name)
+              and self.desired_states.get(name)):
             self.last_action_error = None
             self.last_action_target = None
             if action == "power_modem":
@@ -323,32 +418,28 @@ class Daemon:
                 timeout = max(0.0, min(0.5, next_feed - time.monotonic()))
                 for _, _ in selector.select(timeout):
                     conn, _ = server.accept()
-                    with conn:
+                    try:
                         conn.settimeout(0.5)
                         try:
                             request = conn.recv(128).decode("ascii").strip().split()
                         except (OSError, UnicodeError) as exc:
                             LOG.warning("Ошибка команды управления: %s", exc)
+                            conn.close()
                             continue
                         if len(request) != 2 or request[0] not in self.states or request[1] not in ("on", "off"):
                             conn.sendall(b"error: expected modem1|modem2 on|off\n")
+                            conn.close()
                             continue
-                        name, action = request
-                        state = action == "on"
-                        self.generation[name] += 1
-                        self.recovery.manual(name)
-                        if not self.recovery.persist():
-                            LOG.error("%s", self.recovery.degraded)
-                        if self.power_cycle is not None and self.power_cycle[0] == name:
-                            self.power_cycle = None
-                        pin = self.hardware["modems"][name]["power"]
-                        self.outputs[name].set(pin_level(pin, state))
-                        self.states[name] = state
-                        self.publish()
-                        try:
-                            conn.sendall(b"ok\n")
-                        except OSError as exc:
-                            LOG.warning("Не удалось ответить клиенту: %s", exc)
+                        if self.power_state_error or self.power_request is not None:
+                            message = self.power_state_error or "Другая команда питания выполняется"
+                            conn.sendall(f"error: {message}\n".encode("utf-8"))
+                            conn.close()
+                            continue
+                        self.request_power(request[0], request[1] == "on", conn)
+                    except OSError as exc:
+                        LOG.warning("Ошибка ответа клиенту: %s", exc)
+                        conn.close()
+                self.finish_power_request()
                 try:
                     result = self.health_results.get_nowait()
                 except queue.Empty:
@@ -371,7 +462,7 @@ class Daemon:
                     if self.action is None and self.power_cycle is None:
                         eligible = {**result, "modems": {
                             name: modem for name, modem in result.get("modems", {}).items()
-                            if self.states.get(name)
+                            if self.states.get(name) and self.desired_states.get(name)
                             and result["_generations"].get(name) == self.generation[name]
                             and now >= self.settle_until.get(name, 0)
                         }}
@@ -394,6 +485,8 @@ class Daemon:
                         self.feed()
                     next_feed = time.monotonic() + INTERVAL
         finally:
+            if self.power_request is not None:
+                self.power_request[2].close()
             if self.power_cycle is not None:
                 name, _, generation = self.power_cycle
                 if self.generation[name] == generation:

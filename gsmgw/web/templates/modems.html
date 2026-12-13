@@ -13,7 +13,7 @@
   <article class="card">
     <h2>{{ modem }}</h2>
     <p><strong>Состояние драйвера:</strong></p>
-    <pre data-live="{{ modem }}-driver">{{ status.get("modem_raw", {}).get(modem, "недоступно") }}</pre>
+    <pre class="modem-driver" data-live="{{ modem }}-driver">{{ status.get("modem_raw", {}).get(modem, "недоступно") }}</pre>
     <h3>Питание</h3>
     <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -21,7 +21,7 @@
       <label>Действие
         <select name="state"><option value="on">Включить</option><option value="off">Выключить</option></select>
       </label>
-      <label class="check"><input type="checkbox" name="confirm" value="YES" required> Подтверждаю отключение/включение питания</label>
+      <label class="check"><input type="checkbox" name="confirm" value="YES" required> Подтверждаю отключение/включение</label>
       <button type="submit">Применить</button>
     </form>
     <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}">
@@ -89,7 +89,6 @@
   </article>
 {% endfor %}
 </section>
-<p><a class="button" href="{{ url_for('web.status') }}">Обновить статус</a></p>
 <script>
   (function () {
     const content = document.getElementById("modem-content");

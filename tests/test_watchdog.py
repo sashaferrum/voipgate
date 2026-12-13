@@ -1,4 +1,5 @@
 from copy import deepcopy
+import json
 from pathlib import Path
 import socket
 import sys
@@ -346,7 +347,7 @@ def test_control_and_orderly_shutdown(tmp_path, monkeypatch):
     hardware = load_hardware(ROOT / "hardware.yaml")
     hardware["modems"]["modem1"]["power"]["default_state"] = "off"
     gpio = FakeGPIO()
-    daemon = Daemon(hardware, gpio, tmp_path)
+    daemon = Daemon(hardware, gpio, tmp_path, tmp_path / "config.yaml")
     monkeypatch.setattr("gsmgw.watchdog.START_DELAY", 0)
     thread = threading.Thread(target=daemon.serve)
     thread.start()
@@ -368,3 +369,150 @@ def test_control_and_orderly_shutdown(tmp_path, monkeypatch):
     assert gpio.calls[-1][2].values[-1] == "input"
     assert all(output.closed for _, _, output in gpio.calls)
     assert not (tmp_path / "watchdog.json").exists()
+
+
+@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="Unix domain sockets are required")
+def test_manual_power_persists_across_restart_and_bootstrap(tmp_path, monkeypatch):
+    hardware = load_hardware(ROOT / "hardware.yaml")
+    config = tmp_path / "config.yaml"
+    monkeypatch.setattr("gsmgw.watchdog.START_DELAY", 0)
+    daemon = Daemon(hardware, FakeGPIO(), tmp_path, config)
+    thread = threading.Thread(target=daemon.serve)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 3
+        while not (tmp_path / "watchdog.json").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        for command in (b"modem1 off\n", b"modem2 off\n", b"modem2 on\n"):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(3)
+                client.connect(str(tmp_path / "modem.sock"))
+                client.sendall(command)
+                assert client.recv(128) == b"ok\n"
+    finally:
+        daemon.running = False
+        thread.join(3)
+    assert json.loads((tmp_path / "modem-power.json").read_text()) == {
+        "modem1": False, "modem2": True,
+    }
+    for bootstrap in (False, True):
+        restarted = Daemon(hardware, FakeGPIO(), tmp_path, config, bootstrap=bootstrap)
+        assert restarted.start()
+        assert restarted.states == {"modem1": False, "modem2": True}
+
+
+def test_corrupt_saved_power_does_not_restore_default_on(tmp_path, monkeypatch):
+    (tmp_path / "modem-power.json").write_text('{"modem1": false}', encoding="utf-8")
+    monkeypatch.setattr("gsmgw.watchdog.START_DELAY", 0)
+    daemon = Daemon(load_hardware(ROOT / "hardware.yaml"), FakeGPIO(), tmp_path,
+                    tmp_path / "config.yaml")
+    assert daemon.start()
+    assert daemon.states == {"modem1": False, "modem2": False}
+    assert daemon.power_state_error
+
+
+def finish_manual_power(daemon, name, state):
+    conn = Mock()
+    daemon.request_power(name, state, conn)
+    deadline = time.monotonic() + 3
+    while daemon.power_request is not None and time.monotonic() < deadline:
+        daemon.finish_power_request()
+        time.sleep(0.001)
+    assert daemon.power_request is None
+    return conn
+
+
+def test_persistent_manual_states_and_automatic_cycle(tmp_path, monkeypatch):
+    hardware = load_hardware(ROOT / "hardware.yaml")
+    config = tmp_path / "config.yaml"
+    monkeypatch.setattr("gsmgw.watchdog.START_DELAY", 0)
+    daemon = Daemon(hardware, FakeGPIO(), tmp_path, config)
+    assert daemon.start()
+    assert finish_manual_power(daemon, "modem1", False).sendall.call_args.args[0] == b"ok\n"
+    assert finish_manual_power(daemon, "modem2", False).sendall.call_args.args[0] == b"ok\n"
+    assert finish_manual_power(daemon, "modem2", True).sendall.call_args.args[0] == b"ok\n"
+    saved = json.loads((tmp_path / "modem-power.json").read_text())
+    assert saved == {"modem1": False, "modem2": True}
+    daemon.states["modem2"] = False
+    daemon.power_cycle = ("modem2", 10, daemon.generation["modem2"])
+    daemon.advance_cycle(11)
+    assert json.loads((tmp_path / "modem-power.json").read_text()) == saved
+    for bootstrap in (False, True):
+        restarted = Daemon(hardware, FakeGPIO(), tmp_path, config, bootstrap=bootstrap)
+        assert restarted.start()
+        assert restarted.states == saved
+
+
+def test_failed_power_save_does_not_switch_gpio(tmp_path, monkeypatch):
+    daemon = Daemon(load_hardware(ROOT / "hardware.yaml"), FakeGPIO(), tmp_path,
+                    tmp_path / "config.yaml")
+    monkeypatch.setattr("gsmgw.watchdog.START_DELAY", 0)
+    monkeypatch.setattr("gsmgw.watchdog.save_power_state",
+                        Mock(side_effect=OSError("disk full")))
+    assert daemon.start()
+    conn = finish_manual_power(daemon, "modem1", False)
+    assert daemon.states["modem1"] is True
+    assert daemon.outputs["modem1"].values == [True]
+    assert daemon.power_state_error
+    assert b"error:" in conn.sendall.call_args.args[0]
+
+
+def test_failed_gpio_off_preserves_intent_and_prevents_recovery(tmp_path, monkeypatch):
+    daemon = Daemon(load_hardware(ROOT / "hardware.yaml"), FakeGPIO(), tmp_path,
+                    tmp_path / "config.yaml")
+    monkeypatch.setattr("gsmgw.watchdog.START_DELAY", 0)
+    assert daemon.start()
+    daemon.outputs["modem1"].set = Mock(side_effect=OSError("GPIO error"))
+    conn = finish_manual_power(daemon, "modem1", False)
+    assert b"error:" in conn.sendall.call_args.args[0]
+    assert daemon.desired_states["modem1"] is False
+    daemon.action = ("power_modem", "modem1")
+    daemon.action_results.put(("power_modem", "modem1", (daemon.generation["modem1"], 0), None))
+    daemon.finish_action(10)
+    assert daemon.power_cycle is None
+    assert json.loads((tmp_path / "modem-power.json").read_text())["modem1"] is False
+
+
+def test_failed_atomic_replace_preserves_previous_state(tmp_path, monkeypatch):
+    from gsmgw.watchdog import save_power_state
+
+    path = tmp_path / "modem-power.json"
+    original = {"modem1": False, "modem2": True}
+    save_power_state(path, original)
+    monkeypatch.setattr("gsmgw.watchdog.os.replace", Mock(side_effect=OSError("disk full")))
+    with pytest.raises(OSError, match="disk full"):
+        save_power_state(path, {"modem1": True, "modem2": True})
+    assert json.loads(path.read_text()) == original
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["modem-power.json"]
+
+
+def test_slow_power_save_does_not_block_wdi(tmp_path, monkeypatch):
+    from gsmgw.watchdog import save_power_state
+
+    daemon = Daemon(load_hardware(ROOT / "hardware.yaml"), FakeGPIO(), tmp_path,
+                    tmp_path / "config.yaml")
+    monkeypatch.setattr("gsmgw.watchdog.START_DELAY", 0)
+    entered, finish = threading.Event(), threading.Event()
+
+    def slow_save(path, states):
+        entered.set()
+        assert finish.wait(3)
+        save_power_state(path, states)
+
+    monkeypatch.setattr("gsmgw.watchdog.save_power_state", slow_save)
+    assert daemon.start()
+    conn = Mock()
+    daemon.request_power("modem1", False, conn)
+    try:
+        assert entered.wait(1)
+        daemon.feed()
+        assert daemon.outputs["wdi"].values == [False, True, False]
+        assert daemon.states["modem1"] is True
+    finally:
+        finish.set()
+    deadline = time.monotonic() + 3
+    while daemon.power_request is not None and time.monotonic() < deadline:
+        daemon.finish_power_request()
+        time.sleep(0.001)
+    assert daemon.power_request is None
+    assert daemon.states["modem1"] is False
