@@ -21,7 +21,7 @@
       <label>Действие
         <select name="state"><option value="on">Включить</option><option value="off">Выключить</option></select>
       </label>
-      <label class="check"><input type="checkbox" name="confirm" value="YES" required> Подтверждаю отключение/включение питания</label>
+      <label class="check"><input type="checkbox" name="confirm" value="YES" required> Подтверждаю отключение/включение</label>
       <button type="submit">Применить</button>
     </form>
     <form method="post" action="{{ url_for('web.modem_action', modem=modem) }}">

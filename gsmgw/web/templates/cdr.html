@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Журнал звонков (CDR)</h1>
 <section class="card">
-  <form method="get" class="inline-form">
+  <form method="get" class="inline-form cdr-filter-form">
     <label>С<input type="datetime-local" name="date_from" value="{{ filters.date_from }}"></label>
     <label>По<input type="datetime-local" name="date_to" value="{{ filters.date_to }}"></label>
     <label>Кто<input name="caller" value="{{ filters.caller }}"></label>
