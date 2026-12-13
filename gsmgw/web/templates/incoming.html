@@ -4,27 +4,44 @@
 <h1>Маршрутизация входящих</h1>
 <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <section class="grid two">
+  <section class="grid two incoming-modems">
   {% for modem in ("modem1", "modem2") %}
-    <article class="card">
+    <article class="card incoming-modem">
       <h2>{{ modem }}</h2>
       <p>Выберите абонентов, которым будет одновременно поступать звонок с этого модема.</p>
+      <div class="incoming-controls" hidden>
+        <label for="{{ modem }}-search">Найти абонента</label>
+        <input id="{{ modem }}-search" type="search" placeholder="Имя или номер" autocomplete="off">
+        <div class="incoming-list-actions">
+          <span class="muted incoming-count" aria-live="polite"></span>
+          <button type="button" class="secondary incoming-clear">Снять отметки</button>
+        </div>
+      </div>
+      <div class="incoming-list" role="group" aria-label="Абоненты {{ modem }}" tabindex="0">
       {% for subscriber in config.get("subscribers", []) %}
-      <label class="check">
+      <label class="check incoming-subscriber">
         <input type="checkbox" name="{{ modem }}" value="{{ subscriber.extension }}"
           {% if subscriber.extension in config.get("modems", {}).get(modem, {}).get("incoming_subscribers", []) %}checked{% endif %}
           {% if not subscriber.enabled %}disabled{% endif %}>
         {{ subscriber.name }} ({{ subscriber.extension }}){% if not subscriber.enabled %} — выключен{% endif %}
       </label>
+      {% else %}
+      <p class="muted">Абонентов пока нет.</p>
       {% endfor %}
+      <p class="muted incoming-no-results" hidden>Абоненты не найдены.</p>
+      </div>
     </article>
   {% endfor %}
   </section>
   <section class="card">
-    <label>Таймаут вызова, секунд
+    <h2>Общие настройки</h2>
+    <label class="incoming-timeout">Таймаут вызова для обоих модемов, секунд
       <input type="number" name="incoming_timeout" min="1" max="300" value="{{ config.get('routing', {}).get('incoming_timeout', 45) }}" required>
     </label>
-    <button type="submit">Сохранить маршруты</button>
   </section>
+  <div class="incoming-save">
+    <button type="submit">Сохранить настройки входящих</button>
+  </div>
 </form>
+<script src="{{ url_for('static', filename='incoming.js') }}" defer></script>
 {% endblock %}

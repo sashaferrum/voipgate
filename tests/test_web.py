@@ -334,6 +334,38 @@ def test_all_web_pages_render_without_hardware(tmp_path):
         assert response.status_code == 200, path
 
 
+def test_incoming_form_saves_both_modems_and_shared_timeout(tmp_path, monkeypatch):
+    app, client, config_path, _ = _client(tmp_path)
+    config = load_config(config_path)
+    config["subscribers"] = [
+        {"extension": extension, "name": name, "enabled": True,
+         "outgoing": "any", "comment": ""}
+        for extension, name in (("1001", "Аня"), ("1002", "Саша"))
+    ]
+    config["modems"]["modem1"]["incoming_subscribers"] = ["1001"]
+    config["modems"]["modem2"]["incoming_subscribers"] = ["1002"]
+    config_path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
+    saved = []
+    gateway = app.extensions["gsmgw_gateway"]
+    monkeypatch.setattr(gateway, "save_config", lambda config, passwords: saved.append(deepcopy(config)))
+    monkeypatch.setattr(gateway, "load_passwords", lambda: {})
+
+    page = client.get("/incoming").get_data(as_text=True)
+    assert page.count('class="secondary incoming-clear"') == 2
+    assert page.count('type="search"') == 2
+    assert page.index("Общие настройки") < page.index("Сохранить настройки входящих")
+    response = client.post("/incoming", data={
+        "csrf_token": _csrf(client, "/incoming"),
+        "modem2": ["1001", "1002"],
+        "incoming_timeout": "60",
+    })
+
+    assert response.status_code == 302
+    assert saved[0]["modems"]["modem1"]["incoming_subscribers"] == []
+    assert saved[0]["modems"]["modem2"]["incoming_subscribers"] == ["1001", "1002"]
+    assert saved[0]["routing"]["incoming_timeout"] == 60
+
+
 def test_shutdown_requires_confirmation_and_uses_privileged_helper(tmp_path, monkeypatch):
     app, client, _, _ = _client(tmp_path)
     calls = []
@@ -1044,9 +1076,10 @@ def test_status_shows_compact_modem_watchdog_and_subscriber_details(tmp_path):
     assert "core show channels concise" in commands
     assert "System uptime:" not in page
     modem_page = client.get("/modems").get_data(as_text=True)
-    assert '<pre data-live="modem1-driver">State : Free' in modem_page
-    assert '<pre data-live="modem2-driver">State : Active 1' in modem_page
+    assert '<pre class="modem-driver" data-live="modem1-driver">State : Free' in modem_page
+    assert '<pre class="modem-driver" data-live="modem2-driver">State : Active 1' in modem_page
     assert 'data-refresh-ok="true"' in modem_page
+    assert "Обновить статус" not in modem_page
     assert "Уровень RX" not in modem_page
     assert 'name="action" value="gain"' not in modem_page
     assert "const refreshInterval = 3000" in modem_page

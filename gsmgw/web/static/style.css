@@ -23,6 +23,18 @@ h3 { margin-bottom: .4rem; font-size: 1rem; }
 .page-heading p, .muted { color: #647381; }
 .grid { display: grid; gap: 1rem; }
 .grid.two { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+#modem-content { grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); }
+.grid.two.incoming-modems { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.incoming-modem { min-width: 0; }
+.incoming-list {
+  max-height: 15rem; overflow-y: auto; padding: 0 .75rem;
+  border: 1px solid #d6e0e6; border-radius: 5px;
+}
+.incoming-list [hidden] { display: none; }
+.incoming-subscriber { overflow-wrap: anywhere; }
+.incoming-list-actions { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; margin: .5rem 0; }
+.incoming-list-actions button { margin: 0; }
+.incoming-timeout { max-width: 20rem; }
 .form-grid { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); align-items: end; }
 .card {
   background: #fff; border: 1px solid #d6e0e6; border-radius: 8px;
@@ -78,6 +90,7 @@ button:disabled, button:disabled:hover {
 .subscriber-qr p { margin: .5rem 0; }
 pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f7f8; padding: .7rem; border-radius: 5px; }
 pre.log { max-height: 18rem; font-size: .82rem; }
+pre.modem-driver { font-size: .75rem; white-space: pre; overflow-wrap: normal; }
 dl { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 dt { color: #52616a; } dd { margin: 0; font-weight: 600; }
 .status-details { grid-template-columns: minmax(7rem, auto) 1fr; }
