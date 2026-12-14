@@ -40,6 +40,8 @@ def test_web_pages_reference_favicon_assets(tmp_path):
     assert b"favicon-32.png" in page.data
     assert b"favicon.ico" in page.data
     assert b"apple-touch-icon.png" in page.data
+    assert b'<a class="brand" href="/">' in page.data
+    assert b'<img src="/static/apple-touch-icon.png" alt="">' in page.data
 
     for filename in ("favicon-32.png", "favicon.ico", "apple-touch-icon.png"):
         assert client.get(f"/static/{filename}").status_code == 200
