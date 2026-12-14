@@ -41,7 +41,7 @@
       <input type="checkbox" name="forget_wifi_password" value="yes">
       Удалить сохранённый пароль (только при выключенном Wi-Fi)
     </label>
-    <button type="submit">Сохранить настройки Wi-Fi</button>
+    <button type="submit">Сохранить настройки</button>
   </form>
   <p><strong>Состояние применения:</strong> {{ network_state.apply.get("message", "ещё не применялось") }}</p>
   <p><strong>Маршрут по умолчанию сейчас:</strong> {{ network_state.default_routes|join(", ") or "отсутствует" }}</p>
