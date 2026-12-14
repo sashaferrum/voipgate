@@ -6,6 +6,7 @@
 
   const message = document.getElementById("update-message");
   const error = document.getElementById("update-error");
+  const heading = document.getElementById("update-heading");
   const updateButton = updateForm.querySelector("button");
   const activeStatusPollMs = 5000;
   const pendingStatusPollMs = 30000;
@@ -82,6 +83,9 @@
 
   function renderState(state) {
     configured = Boolean(state.configured);
+    heading.textContent = configured && typeof state.branch === "string" && state.branch && state.branch !== "main"
+      ? `Обновление ПО (ветка ${state.branch})`
+      : "Обновление ПО";
     if (updateSubmitted && state.running) observedRunning = true;
     if (
       updateSubmitted

@@ -43,6 +43,47 @@ class StatusTests(unittest.TestCase):
     def status(self, message, *, pending=False):
         return self.status_state(message, pending=pending)["message"]
 
+    def test_status_reports_current_configured_branch(self):
+        output = io.StringIO()
+        source_data = {"url": "https://github.com/example/repo", "branch": "feature/test"}
+
+        def read(_fd, name, **_kwargs):
+            if name == updater.CONFIG:
+                return source_data
+            return {}
+
+        with patch.object(updater.sys, "argv", ["gsmgw-updater.py", "status"]), \
+             patch.object(updater, "directory", return_value=42), \
+             patch.object(updater, "read_json", side_effect=read), \
+             patch.object(updater, "current_boot_id", return_value=None), \
+             patch.object(updater.os, "close"), redirect_stdout(output):
+            self.assertEqual(updater.main(), 0)
+            self.assertEqual(json.loads(output.getvalue())["branch"], "feature/test")
+            source_data["branch"] = "main"
+            output.seek(0)
+            output.truncate()
+            self.assertEqual(updater.main(), 0)
+            self.assertEqual(json.loads(output.getvalue())["branch"], "main")
+
+    def test_invalid_source_does_not_report_stale_branch(self):
+        output = io.StringIO()
+
+        def read(_fd, name, **_kwargs):
+            if name == updater.CONFIG:
+                return {"url": "https://github.com/example/repo", "branch": "../invalid"}
+            return {"branch": "old"} if name == updater.STATUS else {}
+
+        with patch.object(updater.sys, "argv", ["gsmgw-updater.py", "status"]), \
+             patch.object(updater, "directory", return_value=42), \
+             patch.object(updater, "read_json", side_effect=read), \
+             patch.object(updater, "current_boot_id", return_value=None), \
+             patch.object(updater.os, "close"), redirect_stdout(output):
+            self.assertEqual(updater.main(), 0)
+        status = json.loads(output.getvalue())
+        self.assertFalse(status["configured"])
+        self.assertNotIn("branch", status)
+        self.assertIn("configuration_error", status)
+
     def test_confirmed_status_contains_date_and_preserves_warning(self):
         self.assertEqual(
             self.status("Обновление подтверждено. Не удалось удалить старые версии."),
