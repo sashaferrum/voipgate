@@ -428,8 +428,8 @@ def test_system_page_places_flush_button_in_ram_logs_card(tmp_path):
     logs_card = page.split('<h2>Журналы в RAM</h2>', 1)[1].split("</article>", 1)[0]
     maintenance_card = page.split('<h2>Обслуживание</h2>', 1)[1]
 
-    note = "Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке."
-    button = "Сохранить логи и журнал звонков диск"
+    note = "Текущие логи и журнал звонков хранятся в оперативной памяти и удаляться при перезагрузке."
+    button = "Сохранить логи на диск"
     assert logs_card.index(note) < logs_card.index(button)
     assert 'name="action" value="flush"' in logs_card
     assert button not in maintenance_card
