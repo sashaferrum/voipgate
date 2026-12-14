@@ -26,6 +26,25 @@ from gsmgw.web.services import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_web_pages_reference_favicon_assets(tmp_path):
+    secrets = tmp_path / "secrets"
+    initialize_admin(secrets, "test-password-long-enough")
+    app = create_app({
+        "TESTING": True,
+        "SECRETS_DIR": secrets,
+    })
+    client = app.test_client()
+
+    page = client.get("/login")
+    assert page.status_code == 200
+    assert b"favicon-32.png" in page.data
+    assert b"favicon.ico" in page.data
+    assert b"apple-touch-icon.png" in page.data
+
+    for filename in ("favicon-32.png", "favicon.ico", "apple-touch-icon.png"):
+        assert client.get(f"/static/{filename}").status_code == 200
+
+
 def test_watchdog_shows_power_persistence_error():
     rows = _watchdog_rows({
         "available": True, "last_feed": "now", "power_state_error": "ошибка записи",
@@ -492,6 +511,25 @@ def test_update_button_starts_and_confirms_through_privileged_helper(tmp_path, m
     assert "Подтвердить обновление" in client.get("/system").get_data(as_text=True)
     client.post("/system", data={"csrf_token": _csrf(client, "/system"), "action": "update-confirm"})
     assert calls == [{"action": "update"}, {"action": "update-confirm"}]
+
+
+@pytest.mark.parametrize(
+    ("branch", "expected"),
+    [
+        ("main", "Обновление ПО"),
+        ("dev", "Обновление ПО (ветка dev)"),
+        ("feature/test", "Обновление ПО (ветка feature/test)"),
+        (None, "Обновление ПО"),
+    ],
+)
+def test_system_page_shows_update_branch(tmp_path, monkeypatch, branch, expected):
+    app, client, _, _ = _client(tmp_path)
+    monkeypatch.setattr(
+        app.extensions["gsmgw_gateway"], "security_control",
+        lambda _payload: {"configured": branch is not None, "branch": branch},
+    )
+    page = client.get("/system").get_data(as_text=True)
+    assert f'<h3 id="update-heading">{expected}</h3>' in page
 
 
 def test_update_status_and_action_endpoints_return_json(tmp_path, monkeypatch):

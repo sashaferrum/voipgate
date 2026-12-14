@@ -5,7 +5,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 source "$root/install.sh"
 
 tmp="$(mktemp -d)"
-trap 'rm -f -- "$tmp/order" "$tmp/module-installed" "$tmp/config.yaml" "$tmp/error" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/CMakeLists.txt" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build/src/chan_quectel.so"; rmdir "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build/src" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src" "$tmp/build/asterisk-chan-quectel/.git" "$tmp/build/asterisk-chan-quectel" "$tmp/build/asterisk-test/include" "$tmp/build/asterisk-test" "$tmp/build" "$tmp" 2>/dev/null || true' EXIT
+trap 'rm -f -- "$tmp/order" "$tmp/module-installed" "$tmp/config.yaml" "$tmp/error" "$tmp/build/asterisk-test/Makefile" "$tmp/build/asterisk-test/makeopts" "$tmp/build/asterisk-test/menuselect/menuselect" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/CMakeLists.txt" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build/src/chan_quectel.so"; rmdir "$tmp/build/asterisk-test/menuselect" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build/src" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src/build" "$tmp/build/asterisk-chan-quectel-abcdefabcdef-src" "$tmp/build/asterisk-chan-quectel/.git" "$tmp/build/asterisk-chan-quectel" "$tmp/build/asterisk-test/include" "$tmp/build/asterisk-test" "$tmp/build" "$tmp" 2>/dev/null || true' EXIT
 
 log() { :; }
 (
@@ -47,6 +47,29 @@ summary="$(print_completion_summary)"
     echo "Одноразовый пароль не выведен последней строкой сводки." >&2
     exit 1
 }
+(
+    ASTERISK_SOURCE="$tmp/build/asterisk-test"
+    mkdir -p "$ASTERISK_SOURCE/menuselect"
+    touch "$ASTERISK_SOURCE/Makefile" "$ASTERISK_SOURCE/makeopts"
+    cat > "$ASTERISK_SOURCE/menuselect/menuselect" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$GSMGW_TEST_ORDER"
+EOF
+    chmod +x "$ASTERISK_SOURCE/menuselect/menuselect"
+    export GSMGW_TEST_ORDER="$tmp/order"
+    ensure_build_swap() { :; }
+    prepare_asterisk_source() { :; }
+    make() { :; }
+    id() { return 0; }
+    install() { :; }
+    stage_4
+    awk '$0 == "res_pjsip_nat" && previous == "--enable" { found = 1 }
+         { previous = $0 } END { exit !found }' "$tmp/order" || {
+        echo "NAT-модуль не включён в сборку Asterisk." >&2
+        exit 1
+    }
+)
+rm -f -- "$tmp/order"
 (
     BUILD_DIR="$tmp/build"
     ASTERISK_VERSION=test

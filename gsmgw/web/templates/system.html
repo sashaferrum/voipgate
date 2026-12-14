@@ -85,7 +85,8 @@
   </article>
   <article class="card">
     <h2>Обслуживание</h2>
-    <h3>Обновление ПО</h3>
+    {% set update_branch = update_state.get("branch") %}
+    <h3 id="update-heading">Обновление ПО{% if update_state.get("configured") and update_branch and update_branch != "main" %} (ветка {{ update_branch }}){% endif %}</h3>
     <div id="update-panel" data-status-url="{{ url_for('web.update_status') }}" data-action-url="{{ url_for('web.update_action') }}" data-configured="{{ 'true' if update_state.get('configured') else 'false' }}">
       {% set update_message = update_state.get("message") or "Состояние проверяется…" %}
       {% set commit_url = update_state.get("commit_url") or "" %}

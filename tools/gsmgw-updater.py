@@ -849,13 +849,15 @@ def main() -> int:
                             result["message"] += " - Требуется перезагрузка"
                         break
             try:
-                repository_url, _ = source(fd)
+                repository_url, branch = source(fd)
                 result["configured"] = True
+                result["branch"] = branch
                 revision = result.get("revision")
                 if isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{40,64}", revision):
                     result["commit_url"] = repository_url.removesuffix(".git") + "/commit/" + revision
             except UpdateError as exc:
                 result["configured"] = False
+                result.pop("branch", None)
                 result["configuration_error"] = str(exc)
             print(json.dumps(result, ensure_ascii=False))
             return 0
