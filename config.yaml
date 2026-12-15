@@ -37,6 +37,52 @@ modems:
     enabled: true
     incoming_subscribers: []
 
+virtual_numbers:
+  virtual1:
+    enabled: false
+    connection: registration
+    server: null
+    port: 5060
+    transport: udp
+    username: null
+    auth_username: null
+    from_user: null
+    from_domain: null
+    number: null
+    caller_id_header: from
+    number_format: e164
+    outbound_proxy: null
+    source_addresses: []
+    codecs:
+      - alaw
+      - g729
+    dtmf_mode: rfc4733
+    registration_expiration: 300
+    qualify_frequency: 60
+    incoming_subscribers: []
+  virtual2:
+    enabled: false
+    connection: registration
+    server: null
+    port: 5060
+    transport: udp
+    username: null
+    auth_username: null
+    from_user: null
+    from_domain: null
+    number: null
+    caller_id_header: from
+    number_format: e164
+    outbound_proxy: null
+    source_addresses: []
+    codecs:
+      - alaw
+      - g729
+    dtmf_mode: rfc4733
+    registration_expiration: 300
+    qualify_frequency: 60
+    incoming_subscribers: []
+
 subscribers: []
 
 routing:

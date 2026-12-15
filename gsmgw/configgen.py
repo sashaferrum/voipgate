@@ -16,6 +16,9 @@ CONFIG_PATH = Path(os.environ.get("GSMGW_CONFIG", "/data/gsmgw/config.yaml"))
 PASSWORDS_PATH = Path(
     os.environ.get("GSMGW_SECRETS", "/data/gsmgw/secrets")
 ) / "sip-passwords.yaml"
+TRUNK_PASSWORDS_PATH = Path(
+    os.environ.get("GSMGW_SECRETS", "/data/gsmgw/secrets")
+) / "trunk-passwords.yaml"
 RUNTIME_DIR = Path(os.environ.get("GSMGW_RUNTIME", "/run/gsmgw")) / "asterisk"
 
 _ASTERISK_CONFIG = """\
@@ -81,6 +84,25 @@ def _load_passwords(path: Path) -> dict[str, str]:
     return passwords
 
 
+def _load_trunk_passwords(path: Path) -> dict[str, str]:
+    try:
+        content = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    except OSError as exc:
+        raise RuntimeError(f"Не удалось прочитать пароли SIP-транков: {exc}") from exc
+    try:
+        passwords: Any = yaml.safe_load(content) or {}
+    except yaml.YAMLError as exc:
+        raise RuntimeError(f"Некорректный файл паролей SIP-транков: {exc}") from exc
+    if not isinstance(passwords, dict) or any(
+        not isinstance(key, str) or not isinstance(value, str)
+        for key, value in passwords.items()
+    ):
+        raise RuntimeError("Некорректный файл паролей SIP-транков.")
+    return passwords
+
+
 def _write_atomic(path: Path, contents: bytes) -> None:
     fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
@@ -107,6 +129,7 @@ def _write_atomic(path: Path, contents: bytes) -> None:
 def generate_runtime_configs() -> None:
     config = load_config(CONFIG_PATH)
     passwords = _load_passwords(PASSWORDS_PATH)
+    trunk_passwords = _load_trunk_passwords(TRUNK_PASSWORDS_PATH)
     active_extensions = {
         subscriber["extension"]
         for subscriber in config["subscribers"]
@@ -117,7 +140,9 @@ def generate_runtime_configs() -> None:
         for extension, password in passwords.items()
         if extension in active_extensions
     }
-    generated = generate_asterisk_configs(config, active_passwords)
+    generated = generate_asterisk_configs(
+        config, active_passwords, trunk_passwords=trunk_passwords
+    )
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True, mode=0o750)
     for directory in ("astdb", "spool", "cdr-csv"):
         (RUNTIME_DIR.parent / directory).mkdir(exist_ok=True, mode=0o750)

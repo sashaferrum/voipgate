@@ -46,9 +46,11 @@ from gsmgw.web.services import Gateway, GatewayError, cdr_summary
 
 
 _MODEMS = ("modem1", "modem2")
+_VIRTUAL_NUMBERS = ("virtual1", "virtual2")
 _PASSWORD_ALPHABET = string.ascii_letters + string.digits + "_-"
 _BACKUP_SECRET_FILES = {
     "sip-passwords.yaml",
+    "trunk-passwords.yaml",
     "server.crt",
     "server.key",
     "ca.crt",
@@ -68,6 +70,33 @@ _SAFE_AT_COMMANDS = {
     'AT+QENG="servingcell"',
     "AT+QNWINFO",
 }
+
+
+def _virtual_number_defaults() -> dict[str, dict[str, Any]]:
+    return {
+        name: {
+            "enabled": False,
+            "connection": "registration",
+            "server": None,
+            "port": 5060,
+            "transport": "udp",
+            "username": None,
+            "auth_username": None,
+            "from_user": None,
+            "from_domain": None,
+            "number": None,
+            "caller_id_header": "from",
+            "number_format": "e164",
+            "outbound_proxy": None,
+            "source_addresses": [],
+            "codecs": ["alaw", "g729"],
+            "dtmf_mode": "rfc4733",
+            "registration_expiration": 300,
+            "qualify_frequency": 60,
+            "incoming_subscribers": [],
+        }
+        for name in _VIRTUAL_NUMBERS
+    }
 
 
 def _paths(test_config: dict[str, Any] | None = None) -> dict[str, Path]:
@@ -330,9 +359,16 @@ def create_app(
     def save_config(config: dict[str, Any], passwords: dict[str, str]) -> None:
         get_gateway().save_config(config, passwords)
 
-    def handle_save(config: dict[str, Any], passwords: dict[str, str]) -> bool:
+    def handle_save(
+        config: dict[str, Any],
+        passwords: dict[str, str],
+        trunk_passwords: dict[str, str] | None = None,
+    ) -> bool:
         try:
-            save_config(config, passwords)
+            if trunk_passwords is None:
+                save_config(config, passwords)
+            else:
+                get_gateway().save_config(config, passwords, trunk_passwords)
         except (ConfigError, GatewayError, OSError, yaml.YAMLError) as exc:
             flash(f"Настройки не сохранены: {exc}", "error")
             return False
@@ -604,6 +640,85 @@ def create_app(
             flash(str(exc), "error")
         return redirect(url_for("web.subscribers"))
 
+    @web.route("/virtual-numbers", methods=["GET", "POST"])
+    def virtual_numbers() -> Any:
+        gateway_service = get_gateway()
+        try:
+            config = gateway_service.load_config()
+            config.setdefault("virtual_numbers", _virtual_number_defaults())
+            trunk_passwords = gateway_service.load_trunk_passwords()
+            if request.method == "POST":
+                for name in _VIRTUAL_NUMBERS:
+                    line = config["virtual_numbers"][name]
+                    line.update(
+                        enabled=request.form.get(f"{name}_enabled") == "yes",
+                        connection=request.form.get(f"{name}_connection", "registration"),
+                        server=request.form.get(f"{name}_server", "").strip() or None,
+                        port=int(request.form.get(f"{name}_port", "5060")),
+                        transport=request.form.get(f"{name}_transport", "udp"),
+                        username=request.form.get(f"{name}_username", "").strip() or None,
+                        auth_username=request.form.get(
+                            f"{name}_auth_username", ""
+                        ).strip() or None,
+                        from_user=request.form.get(f"{name}_from_user", "").strip()
+                        or None,
+                        from_domain=request.form.get(
+                            f"{name}_from_domain", ""
+                        ).strip() or None,
+                        number=request.form.get(f"{name}_number", "").strip() or None,
+                        caller_id_header=request.form.get(
+                            f"{name}_caller_id_header", "from"
+                        ),
+                        number_format=request.form.get(f"{name}_number_format", "e164"),
+                        outbound_proxy=request.form.get(
+                            f"{name}_outbound_proxy", ""
+                        ).strip() or None,
+                        source_addresses=[
+                            item.strip()
+                            for item in request.form.get(
+                                f"{name}_source_addresses", ""
+                            ).splitlines()
+                            if item.strip()
+                        ],
+                        codecs=request.form.getlist(f"{name}_codecs"),
+                        dtmf_mode=request.form.get(f"{name}_dtmf_mode", "rfc4733"),
+                        registration_expiration=int(
+                            request.form.get(f"{name}_registration_expiration", "300")
+                        ),
+                        qualify_frequency=int(
+                            request.form.get(f"{name}_qualify_frequency", "60")
+                        ),
+                        incoming_subscribers=request.form.getlist(
+                            f"{name}_incoming_subscribers"
+                        ),
+                    )
+                    password = request.form.get(f"{name}_password", "")
+                    if request.form.get(f"{name}_clear_password") == "yes":
+                        trunk_passwords.pop(name, None)
+                    elif password:
+                        trunk_passwords[name] = password
+                if handle_save(
+                    config,
+                    gateway_service.load_passwords(),
+                    trunk_passwords,
+                ):
+                    return redirect(url_for("web.virtual_numbers"))
+        except (GatewayError, ConfigError, OSError, ValueError) as exc:
+            flash(str(exc), "error")
+            config = locals().get("config", {})
+            config.setdefault("virtual_numbers", _virtual_number_defaults())
+            trunk_passwords = locals().get("trunk_passwords", {})
+        response = make_response(
+            render_template(
+                "virtual_numbers.html",
+                config=config,
+                line_names=_VIRTUAL_NUMBERS,
+                trunk_passwords=trunk_passwords,
+            )
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @web.route("/incoming", methods=["GET", "POST"])
     def incoming() -> Any:
         gateway_service = get_gateway()
@@ -664,21 +779,30 @@ def create_app(
                             selected = None
                             if subscriber:
                                 requested = subscriber["outgoing"]
-                                candidates = (
-                                    list(_MODEMS) if requested == "any" else [requested]
-                                )
+                                if requested == "any":
+                                    candidates = [*_MODEMS, *_VIRTUAL_NUMBERS]
+                                elif requested == "any_virtual_first":
+                                    candidates = [*_VIRTUAL_NUMBERS, *_MODEMS]
+                                else:
+                                    candidates = [requested]
                                 selected = next(
                                     (
-                                        modem
-                                        for modem in candidates
-                                        if config["modems"][modem]["enabled"]
+                                        source
+                                        for source in candidates
+                                        if (
+                                            config["modems"].get(source, {}).get("enabled")
+                                            if source in _MODEMS
+                                            else config.get("virtual_numbers", {})
+                                            .get(source, {})
+                                            .get("enabled")
+                                        )
                                     ),
                                     None,
                                 )
                             test_result = {
                                 "ok": True,
                                 "normalized": normalized,
-                                "modem": selected,
+                                "source": selected,
                             }
                     except NumberRoutingError as exc:
                         test_result = {"ok": False, "error": str(exc)}
@@ -1043,6 +1167,7 @@ def create_app(
             return redirect(url_for("web.system"))
         config_data = None
         password_data: dict[str, str] = {}
+        trunk_password_data: dict[str, str] = {}
         secret_data: dict[str, bytes] = {}
         previous_secrets: dict[Path, bytes | None] = {}
         changed_secrets: list[Path] = []
@@ -1118,6 +1243,13 @@ def create_app(
                 if not isinstance(decoded, dict):
                     raise GatewayError("Файл паролей SIP в архиве некорректен.")
                 password_data = decoded
+            if "trunk-passwords.yaml" in secret_data:
+                decoded = yaml.safe_load(secret_data["trunk-passwords.yaml"]) or {}
+                if not isinstance(decoded, dict):
+                    raise GatewayError(
+                        "Файл паролей SIP-транков в архиве некорректен."
+                    )
+                trunk_password_data = decoded
             if ("server.crt" in secret_data) != ("server.key" in secret_data):
                 raise GatewayError(
                     "Для восстановления TLS требуется загрузить вместе server.crt и server.key."
@@ -1156,7 +1288,9 @@ def create_app(
                     target = paths["SECRETS_DIR"] / name
                     changed_secrets.append(target)
                     Gateway._atomic_write(target, value, 0o600)
-            gateway_service.save_config(config_data, password_data)
+            gateway_service.save_config(
+                config_data, password_data, trunk_password_data
+            )
         except (
             OSError,
             tarfile.TarError,

@@ -20,7 +20,7 @@ from gsmgw.core.config import load_config
 from gsmgw.web import _valid_imei, create_app, initialize_admin, initialize_default_admin
 from gsmgw.web.services import (
     Gateway, GatewayError, _format_asterisk_uptime, _modem_summary, _network_status,
-    _watchdog_rows, route_label, cpu_load, system_metrics,
+    _virtual_number_statuses, _watchdog_rows, route_label, cpu_load, system_metrics,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -356,9 +356,65 @@ def test_number_checker_recognizes_internal_calls_and_short_number_priority(tmp_
 def test_all_web_pages_render_without_hardware(tmp_path):
     _, client, _, _ = _client(tmp_path)
 
-    for path in ("/", "/modems", "/subscribers", "/incoming", "/routing", "/cdr", "/system", "/backup"):
+    for path in (
+        "/",
+        "/modems",
+        "/subscribers",
+        "/incoming",
+        "/virtual-numbers",
+        "/routing",
+        "/cdr",
+        "/system",
+        "/backup",
+    ):
         response = client.get(path)
         assert response.status_code == 200, path
+
+
+def test_virtual_number_form_saves_provider_password_separately_and_never_renders_it(tmp_path):
+    _, client, config_path, secrets_dir = _client(tmp_path)
+    response = client.post(
+        "/virtual-numbers",
+        data={
+            "csrf_token": _csrf(client, "/virtual-numbers"),
+            "virtual1_enabled": "yes",
+            "virtual1_connection": "registration",
+            "virtual1_server": "sip.provider.example",
+            "virtual1_port": "5060",
+            "virtual1_transport": "udp",
+            "virtual1_username": "account-1",
+            "virtual1_number": "+74951234567",
+            "virtual1_password": "provider-secret",
+            "virtual1_caller_id_header": "pai",
+            "virtual1_number_format": "russian_11",
+            "virtual1_codecs": ["alaw", "g729"],
+            "virtual1_dtmf_mode": "rfc4733",
+            "virtual1_registration_expiration": "300",
+            "virtual1_qualify_frequency": "60",
+            "virtual1_source_addresses": "203.0.113.10/32",
+            "virtual2_codecs": ["alaw", "g729"],
+        },
+    )
+
+    assert response.status_code == 302
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    assert config["virtual_numbers"]["virtual1"]["enabled"] is True
+    assert config["virtual_numbers"]["virtual1"]["number_format"] == "russian_11"
+    password_file = secrets_dir / "trunk-passwords.yaml"
+    assert yaml.safe_load(password_file.read_text(encoding="utf-8")) == {
+        "virtual1": "provider-secret"
+    }
+
+    page = client.get("/virtual-numbers").get_data(as_text=True)
+    assert "Пароль сохранён" in page
+    assert "provider-secret" not in page
+    backup = client.get("/backup")
+    with tarfile.open(fileobj=io.BytesIO(backup.data), mode="r:gz") as archive:
+        assert "secrets/trunk-passwords.yaml" in archive.getnames()
+        saved_passwords = yaml.safe_load(
+            archive.extractfile("secrets/trunk-passwords.yaml").read()
+        )
+    assert saved_passwords == {"virtual1": "provider-secret"}
 
 
 def test_incoming_form_saves_both_modems_and_shared_timeout(tmp_path, monkeypatch):
@@ -1093,6 +1149,8 @@ def test_status_shows_compact_modem_watchdog_and_subscriber_details(tmp_path):
     assert "Узел" in page
     assert "Восстановление" in page
     assert "Анна" in page and "Доступен" in page
+
+
     assert "Борис" in page
     assert "Глеб" in page and "Не зарегистрирован" in page
     assert "Вера" in page and "Отключён" in page
@@ -1107,8 +1165,21 @@ def test_status_shows_compact_modem_watchdog_and_subscriber_details(tmp_path):
         assert f'<dt>{label}</dt><dd data-live="{key}">{value}</dd>' in system_card
     live_keys = re.findall(r'data-live="([^"]+)"', page)
     assert len(live_keys) == len(set(live_keys))
-    assert {"modem1-signal", "modem2-signal", "wifi-signal", "watchdog-rows",
-            "watchdog-alerts", "asterisk-errors", "subscribers"} <= set(live_keys)
+    assert {
+        "modem1-signal",
+        "modem2-signal",
+        "virtual1-number",
+        "virtual1-registration",
+        "virtual1-state",
+        "virtual2-number",
+        "virtual2-registration",
+        "virtual2-state",
+        "wifi-signal",
+        "watchdog-rows",
+        "watchdog-alerts",
+        "asterisk-errors",
+        "subscribers",
+    } <= set(live_keys)
     assert 'data-status-error="false"' in page
     assert "window.location.reload" not in page
     assert "Работа Asterisk" not in page
@@ -1130,6 +1201,37 @@ def test_status_shows_compact_modem_watchdog_and_subscriber_details(tmp_path):
     assert 'name="action" value="gain"' not in modem_page
     assert "const refreshInterval = 3000" in modem_page
     assert "window.location.reload" not in modem_page
+
+
+def test_virtual_number_status_distinguishes_registration_busy_and_unavailable():
+    virtual_numbers = {
+        "virtual1": {
+            "enabled": True,
+            "connection": "registration",
+            "number": "+74951234567",
+        },
+        "virtual2": {
+            "enabled": True,
+            "connection": "ip_auth",
+            "number": "+74957654321",
+        },
+    }
+
+    states = _virtual_number_statuses(
+        virtual_numbers,
+        "virtual1-registration/sip:provider.example 1000 Registered\n",
+        "Contact: virtual1/sip:provider.example 1a2b Avail 12.0\n"
+        "Contact: virtual2/sip:provider.example 3c4d Unavail 12.0\n",
+        "PJSIP/+74951234567@virtual1-00000001!gsmgw-outbound!s!1!Up!Dial!\n",
+    )
+
+    assert states["virtual1"] == {
+        "registration": "Зарегистрирована",
+        "call_state": "Занята",
+        "number": "+74951234567",
+    }
+    assert states["virtual2"]["registration"] == "IP-аутентификация"
+    assert states["virtual2"]["call_state"] == "Недоступна"
 
 
 def test_status_reports_unrecognized_asterisk_metrics(tmp_path):

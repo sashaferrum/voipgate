@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Виртуальные номера · GSM-VoIP шлюз{% endblock %}
+{% block content %}
+<h1>Виртуальные номера</h1>
+<p>Две независимые SIP-линии. Укажите параметры, выданные провайдером; пароли не отображаются и хранятся отдельно от config.yaml.</p>
+<div class="notice warning">Для входящих UDP/TCP вызовов укажите адреса SIP-серверов провайдера и настройте проброс SIP/RTP на основном роутере. Правила межсетевого экрана разрешат сигнализацию только с перечисленных адресов. Для G.729 проверьте, что провайдер также предлагает G.711a: преобразование G.729 может требовать отдельного кодека Asterisk.</div>
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <section class="grid two">
+  {% for name in line_names %}
+    {% set line = config["virtual_numbers"][name] %}
+    <article class="card">
+      <h2>{{ name }}</h2>
+      <label class="check"><input type="checkbox" name="{{ name }}_enabled" value="yes" {% if line.enabled %}checked{% endif %}> Линия включена</label>
+      <label>Способ подключения
+        <select name="{{ name }}_connection">
+          <option value="registration" {% if line.connection == "registration" %}selected{% endif %}>Регистрация по логину и паролю</option>
+          <option value="ip_auth" {% if line.connection == "ip_auth" %}selected{% endif %}>Подключение по IP-адресу</option>
+        </select>
+      </label>
+      <div class="grid form-grid">
+        <label>SIP-сервер<input name="{{ name }}_server" value="{{ line.server or '' }}" placeholder="sip.provider.ru"></label>
+        <label>Порт сервера<input type="number" name="{{ name }}_port" min="1" max="65535" value="{{ line.port }}" required></label>
+      </div>
+      <label>Транспорт
+        <select name="{{ name }}_transport">
+          <option value="udp" {% if line.transport == "udp" %}selected{% endif %}>UDP</option>
+          <option value="tcp" {% if line.transport == "tcp" %}selected{% endif %}>TCP</option>
+          <option value="tls" {% if line.transport == "tls" %}selected{% endif %}>TLS</option>
+        </select>
+      </label>
+      <div class="grid form-grid">
+        <label>Логин SIP-аккаунта<input name="{{ name }}_username" value="{{ line.username or '' }}" autocomplete="off"></label>
+        <label>Номер линии / Caller ID<input name="{{ name }}_number" value="{{ line.number or '' }}" placeholder="+74951234567"></label>
+      </div>
+      <label>Пароль SIP-аккаунта
+        <input type="password" name="{{ name }}_password" autocomplete="new-password">
+      </label>
+      <p class="muted">{% if trunk_passwords.get(name) %}Пароль сохранён. Оставьте поле пустым, чтобы не менять его.{% else %}Пароль не задан.{% endif %}</p>
+      <label class="check"><input type="checkbox" name="{{ name }}_clear_password" value="yes"> Удалить сохранённый пароль</label>
+
+      <details>
+        <summary>Дополнительные параметры провайдера</summary>
+        <div class="grid form-grid">
+          <label>Логин для Digest-аутентификации<input name="{{ name }}_auth_username" value="{{ line.auth_username or '' }}" placeholder="по умолчанию логин SIP-аккаунта"></label>
+          <label>Пользователь в SIP From<input name="{{ name }}_from_user" value="{{ line.from_user or '' }}" placeholder="по умолчанию номер линии"></label>
+          <label>Домен SIP From<input name="{{ name }}_from_domain" value="{{ line.from_domain or '' }}" placeholder="по умолчанию сервер"></label>
+        </div>
+        <label>Заголовок Caller ID
+          <select name="{{ name }}_caller_id_header">
+            <option value="from" {% if line.caller_id_header == "from" %}selected{% endif %}>From</option>
+            <option value="pai" {% if line.caller_id_header == "pai" %}selected{% endif %}>P-Asserted-Identity</option>
+          </select>
+        </label>
+        <label>Формат исходящего номера
+          <select name="{{ name }}_number_format">
+            <option value="e164" {% if line.number_format == "e164" %}selected{% endif %}>+7XXXXXXXXXX</option>
+            <option value="russian_11" {% if line.number_format == "russian_11" %}selected{% endif %}>7XXXXXXXXXX</option>
+            <option value="trunk_8" {% if line.number_format == "trunk_8" %}selected{% endif %}>8XXXXXXXXXX</option>
+            <option value="national" {% if line.number_format == "national" %}selected{% endif %}>10 цифр без кода страны</option>
+          </select>
+        </label>
+        <label>Исходящий SIP proxy (если задан провайдером)<input name="{{ name }}_outbound_proxy" value="{{ line.outbound_proxy or '' }}" placeholder="proxy.provider.ru:5060"></label>
+        <label>Адреса SIP-сервера провайдера, по одному IP/CIDR на строку
+          <textarea name="{{ name }}_source_addresses" rows="3" placeholder="203.0.113.10/32">{{ line.source_addresses|join("\n") }}</textarea>
+        </label>
+        <fieldset>
+          <legend>Разрешённые кодеки, в порядке приоритета</legend>
+          {% for codec, label in (("alaw", "G.711a / PCMA"), ("ulaw", "G.711u / PCMU"), ("g729", "G.729")) %}
+          <label class="check"><input type="checkbox" name="{{ name }}_codecs" value="{{ codec }}" {% if codec in line.codecs %}checked{% endif %}> {{ label }}</label>
+          {% endfor %}
+        </fieldset>
+        <label>Передача DTMF
+          <select name="{{ name }}_dtmf_mode">
+            <option value="rfc4733" {% if line.dtmf_mode == "rfc4733" %}selected{% endif %}>RFC 2833/4733 (по умолчанию)</option>
+            <option value="info" {% if line.dtmf_mode == "info" %}selected{% endif %}>SIP INFO</option>
+            <option value="inband" {% if line.dtmf_mode == "inband" %}selected{% endif %}>In-band (только с G.711)</option>
+          </select>
+        </label>
+        <div class="grid form-grid">
+          <label>Интервал регистрации, секунд
+            <input type="number" name="{{ name }}_registration_expiration" min="60" max="3600" value="{{ line.registration_expiration }}" required>
+          </label>
+          <label>Проверка доступности OPTIONS, секунд
+            <input type="number" name="{{ name }}_qualify_frequency" min="15" max="3600" value="{{ line.qualify_frequency }}" required>
+          </label>
+        </div>
+      </details>
+
+      <h3>Входящие вызовы</h3>
+      <p>Вызов поступит одновременно всем выбранным включённым абонентам.</p>
+      <div class="incoming-list" role="group" aria-label="Абоненты {{ name }}">
+      {% for subscriber in config.get("subscribers", []) %}
+        <label class="check">
+          <input type="checkbox" name="{{ name }}_incoming_subscribers" value="{{ subscriber.extension }}"
+            {% if subscriber.extension in line.incoming_subscribers %}checked{% endif %}
+            {% if not subscriber.enabled %}disabled{% endif %}>
+          {{ subscriber.name }} ({{ subscriber.extension }}){% if not subscriber.enabled %} — выключен{% endif %}
+        </label>
+      {% else %}
+        <p class="muted">Абоненты пока не настроены.</p>
+      {% endfor %}
+      </div>
+    </article>
+  {% endfor %}
+  </section>
+  <button type="submit">Сохранить настройки виртуальных линий</button>
+</form>
+<p class="muted">Для каждой линии допускается один одновременный исходящий или входящий разговор. Общий таймаут входящих задаётся на странице «Входящие».</p>
+{% endblock %}

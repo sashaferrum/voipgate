@@ -201,6 +201,89 @@ def _subscriber_statuses(
     return result
 
 
+def _virtual_number_statuses(
+    virtual_numbers: dict[str, dict[str, Any]],
+    registrations: str | None,
+    contacts: str | None,
+    channels: str | None,
+) -> dict[str, dict[str, str]]:
+    registration_states: dict[str, str] = {}
+    contact_states: dict[str, str] = {}
+    busy: set[str] = set()
+
+    for name in ("virtual1", "virtual2"):
+        pattern = re.compile(
+            rf"^\s*{re.escape(name)}-registration/\S+.*?\b"
+            r"(Registered|Unregistered|Rejected|Retrying|Stopped|Stopping)\b",
+            re.I,
+        )
+        for line in (registrations or "").splitlines():
+            match = pattern.search(line)
+            if match:
+                registration_states[name] = match.group(1).lower()
+                break
+
+    for line in (contacts or "").splitlines():
+        match = re.search(
+            r"^\s*Contact:\s*([^/\s]+)/\S+\s+\S+\s+(Avail|Unavail|Unknown)\b",
+            line,
+            re.I,
+        )
+        if match and match.group(1) in {"virtual1", "virtual2"}:
+            name, state = match.groups()
+            contact_states[name] = state.lower()
+
+    for line in (channels or "").splitlines():
+        for name in ("virtual1", "virtual2"):
+            if re.match(rf"\s*PJSIP/(?:[^/!@]+@)?{name}-", line, re.I):
+                busy.add(name)
+
+    result: dict[str, dict[str, str]] = {}
+    for name in ("virtual1", "virtual2"):
+        line = virtual_numbers.get(name, {})
+        enabled = bool(line.get("enabled"))
+        if not enabled:
+            registration = "Отключена"
+            call_state = "Отключена"
+        else:
+            registration_state = registration_states.get(name)
+            if line.get("connection") == "ip_auth":
+                registration = "IP-аутентификация"
+            elif registrations is None:
+                registration = "Нет данных"
+            elif registration_state == "registered":
+                registration = "Зарегистрирована"
+            elif registration_state is None:
+                registration = "Не зарегистрирована"
+            else:
+                registration = {
+                    "unregistered": "Не зарегистрирована",
+                    "rejected": "Ошибка регистрации",
+                    "retrying": "Повтор регистрации",
+                    "stopped": "Остановлена",
+                    "stopping": "Останавливается",
+                }[registration_state]
+
+            if name in busy:
+                call_state = "Занята"
+            elif contacts is None:
+                call_state = "Нет данных"
+            elif contact_states.get(name) == "avail":
+                call_state = "Свободна"
+            elif contact_states.get(name) == "unavail":
+                call_state = "Недоступна"
+            elif contact_states.get(name) == "unknown":
+                call_state = "Нет данных"
+            else:
+                call_state = "Недоступна"
+        result[name] = {
+            "registration": registration,
+            "call_state": call_state,
+            "number": str(line.get("number") or "не задан"),
+        }
+    return result
+
+
 def _watchdog_rows(watchdog: dict[str, Any]) -> list[dict[str, str]]:
     if not watchdog.get("available"):
         return [{"name": "Watchdog", "status": "Отказ"}]
@@ -550,6 +633,10 @@ class Gateway:
         return self.secrets_dir / "sip-passwords.yaml"
 
     @property
+    def trunk_passwords_path(self) -> Path:
+        return self.secrets_dir / "trunk-passwords.yaml"
+
+    @property
     def wifi_password_path(self) -> Path:
         return self.secrets_dir / "wifi.psk"
 
@@ -577,6 +664,21 @@ class Gateway:
             for key, value in passwords.items()
         ):
             raise GatewayError("Некорректный файл паролей SIP.")
+        return passwords
+
+    def load_trunk_passwords(self) -> dict[str, str]:
+        try:
+            with self.trunk_passwords_path.open(encoding="utf-8") as stream:
+                passwords = yaml.safe_load(stream) or {}
+        except FileNotFoundError:
+            return {}
+        except (OSError, yaml.YAMLError) as exc:
+            raise GatewayError(f"Не удалось прочитать пароли SIP-транков: {exc}") from exc
+        if not isinstance(passwords, dict) or any(
+            not isinstance(key, str) or not isinstance(value, str)
+            for key, value in passwords.items()
+        ):
+            raise GatewayError("Некорректный файл паролей SIP-транков.")
         return passwords
 
     def asterisk_cli(self, command: str) -> subprocess.CompletedProcess[str]:
@@ -617,9 +719,16 @@ class Gateway:
             + (output.strip() or "команда завершилась с ошибкой")
         )
 
-    def save_config(self, config: dict[str, Any], passwords: dict[str, str]) -> None:
+    def save_config(
+        self,
+        config: dict[str, Any],
+        passwords: dict[str, str],
+        trunk_passwords: dict[str, str] | None = None,
+    ) -> None:
         with self._save_lock:
-            self._save_config(config, passwords)
+            if trunk_passwords is None:
+                trunk_passwords = self.load_trunk_passwords()
+            self._save_config(config, passwords, trunk_passwords)
 
     def save_network_settings(
         self,
@@ -753,7 +862,12 @@ class Gateway:
         except (OSError, ValueError) as exc:
             raise GatewayError(f"Служба безопасности недоступна: {exc}") from exc
 
-    def _save_config(self, config: dict[str, Any], passwords: dict[str, str]) -> None:
+    def _save_config(
+        self,
+        config: dict[str, Any],
+        passwords: dict[str, str],
+        trunk_passwords: dict[str, str],
+    ) -> None:
         validate_config(config)
         extensions = {item["extension"] for item in config["subscribers"]}
         for extension, password in passwords.items():
@@ -763,18 +877,34 @@ class Gateway:
                 or not _SIP_PASSWORD.fullmatch(password)
             ):
                 raise ConfigError(f"sip_passwords.{extension}: неверный логин или пароль")
+        for line_name, password in trunk_passwords.items():
+            if (
+                line_name not in {"virtual1", "virtual2"}
+                or not isinstance(password, str)
+                or not password
+                or len(password) > 256
+                or any(char in password for char in "\r\n;")
+            ):
+                raise ConfigError(
+                    f"trunk_passwords.{line_name}: недопустимый пароль SIP-транка"
+                )
         active = {
             item["extension"]
             for item in config["subscribers"]
             if item["enabled"]
         }
         active_passwords = {key: value for key, value in passwords.items() if key in active}
-        generated = generate_asterisk_configs(config, active_passwords)
+        generated = generate_asterisk_configs(
+            config,
+            active_passwords,
+            trunk_passwords=trunk_passwords,
+        )
         self.secrets_dir.mkdir(parents=True, exist_ok=True)
         asterisk_dir = self.asterisk_conf.parent
         asterisk_dir.mkdir(parents=True, exist_ok=True)
         old_config = self._read_optional(self.config_path)
         old_passwords = self._read_optional(self.passwords_path)
+        old_trunk_passwords = self._read_optional(self.trunk_passwords_path)
         old_runtime = {
             name: self._read_optional(asterisk_dir / name) for name in generated
         }
@@ -803,8 +933,14 @@ class Gateway:
             serialized_passwords = yaml.safe_dump(
                 passwords, allow_unicode=True, sort_keys=True
             ).encode("utf-8")
+            serialized_trunk_passwords = yaml.safe_dump(
+                trunk_passwords, allow_unicode=True, sort_keys=True
+            ).encode("utf-8")
             self._atomic_write(self.config_path, serialized_config, 0o640)
             self._atomic_write(self.passwords_path, serialized_passwords, 0o600)
+            self._atomic_write(
+                self.trunk_passwords_path, serialized_trunk_passwords, 0o600
+            )
             self._prune_backups()
         except (OSError, GatewayError, yaml.YAMLError, ConfigError) as exc:
             rollback_errors = []
@@ -820,6 +956,12 @@ class Gateway:
                 self._restore_optional(self.passwords_path, old_passwords)
             except OSError as rollback_exc:
                 rollback_errors.append(f"пароли SIP: {rollback_exc}")
+            try:
+                self._restore_optional(
+                    self.trunk_passwords_path, old_trunk_passwords
+                )
+            except OSError as rollback_exc:
+                rollback_errors.append(f"пароли SIP-транков: {rollback_exc}")
             if running:
                 for command in (
                     "module reload res_pjsip.so",
@@ -974,6 +1116,7 @@ class Gateway:
         for key, command in (
             ("channels", "core show channels count"),
             ("registrations", "pjsip show contacts"),
+            ("outbound_registrations", "pjsip show registrations"),
             ("channel_list", "core show channels concise"),
             ("uptime", "core show uptime seconds"),
         ):
@@ -998,10 +1141,17 @@ class Gateway:
             contacts,
             cli_results.get("channel_list"),
         )
+        virtual_numbers = _virtual_number_statuses(
+            config.get("virtual_numbers", {}),
+            cli_results.get("outbound_registrations"),
+            contacts,
+            cli_results.get("channel_list"),
+        )
         system = system_metrics()
         system["last_flush"] = _last_full_flush(self.cdr_dir.parent / "logs" / "last-full-flush")
         return {
             "modems": modem_output,
+            "virtual_numbers": virtual_numbers,
             "network": _network_status(self.runner),
             "modem_raw": modem_raw,
             "subscribers": subscribers,

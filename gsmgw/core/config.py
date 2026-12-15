@@ -72,6 +72,21 @@ def _string(value: Any, path: str, *, nullable: bool = False) -> None:
         raise ConfigError(f"{path}: ожидалась непустая строка")
 
 
+def _host(value: str, path: str) -> None:
+    candidate = value[1:-1] if value.startswith("[") and value.endswith("]") else value
+    try:
+        ipaddress.ip_address(candidate)
+        return
+    except ValueError:
+        pass
+    if re.fullmatch(r"[0-9.]+", candidate) or not re.fullmatch(
+        r"(?=.{1,253}\Z)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\."
+        r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*",
+        candidate,
+    ):
+        raise ConfigError(f"{path}: ожидался IP-адрес или имя сервера")
+
+
 def _integer(value: Any, path: str, low: int, high: int) -> None:
     if type(value) is not int or not low <= value <= high:
         raise ConfigError(f"{path}: ожидалось целое число от {low} до {high}")
@@ -145,6 +160,7 @@ def validate_config(data: dict[str, Any]) -> None:
         data,
         "config",
         {"schema_version", "system", "sip", "modems", "subscribers", "routing"},
+        {"virtual_numbers"},
     )
     _integer(data["schema_version"], "schema_version", 1, 1)
 
@@ -265,16 +281,196 @@ def validate_config(data: dict[str, Any]) -> None:
         extensions.add(extension)
         _string(subscriber["name"], f"{path}.name")
         _boolean(subscriber["enabled"], f"{path}.enabled")
-        if subscriber["outgoing"] not in {"modem1", "modem2", "any"}:
-            raise ConfigError(f"{path}.outgoing: допустимы modem1, modem2 или any")
+        if not isinstance(subscriber["outgoing"], str) or subscriber["outgoing"] not in {
+            "modem1",
+            "modem2",
+            "virtual1",
+            "virtual2",
+            "any",
+            "any_virtual_first",
+        }:
+            raise ConfigError(
+                f"{path}.outgoing: недопустимый источник исходящих вызовов"
+            )
         if not isinstance(subscriber["comment"], str):
             raise ConfigError(f"{path}.comment: ожидалась строка")
+
+    virtual_numbers = data.get("virtual_numbers", {})
+    if "virtual_numbers" in data:
+        virtual_numbers = _mapping(virtual_numbers, "virtual_numbers")
+        _keys(virtual_numbers, "virtual_numbers", {"virtual1", "virtual2"})
+        for line_name, line_value in virtual_numbers.items():
+            path = f"virtual_numbers.{line_name}"
+            line = _mapping(line_value, path)
+            _keys(
+                line,
+                path,
+                {
+                    "enabled",
+                    "connection",
+                    "server",
+                    "port",
+                    "transport",
+                    "username",
+                    "auth_username",
+                    "from_user",
+                    "from_domain",
+                    "number",
+                    "caller_id_header",
+                    "number_format",
+                    "outbound_proxy",
+                    "source_addresses",
+                    "codecs",
+                    "dtmf_mode",
+                    "registration_expiration",
+                    "qualify_frequency",
+                    "incoming_subscribers",
+                },
+            )
+            _boolean(line["enabled"], f"{path}.enabled")
+            if not isinstance(line["connection"], str) or line["connection"] not in {
+                "registration",
+                "ip_auth",
+            }:
+                raise ConfigError(
+                    f"{path}.connection: допустимы registration или ip_auth"
+                )
+            server = line["server"]
+            _string(server, f"{path}.server", nullable=True)
+            if server is not None:
+                _host(server, f"{path}.server")
+            _integer(line["port"], f"{path}.port", 1, 65535)
+            if not isinstance(line["transport"], str) or line["transport"] not in {
+                "udp",
+                "tcp",
+                "tls",
+            }:
+                raise ConfigError(f"{path}.transport: допустимы udp, tcp или tls")
+            for key in ("username", "auth_username", "from_user"):
+                value = line[key]
+                _string(value, f"{path}.{key}", nullable=True)
+                if value is not None and not re.fullmatch(
+                    r"[A-Za-z0-9_.+@-]{1,128}", value
+                ):
+                    raise ConfigError(
+                        f"{path}.{key}: допустимы латинские буквы, цифры и ._+-@"
+                    )
+            from_domain = line["from_domain"]
+            _string(from_domain, f"{path}.from_domain", nullable=True)
+            if from_domain is not None:
+                _host(from_domain, f"{path}.from_domain")
+            _string(line["number"], f"{path}.number", nullable=True)
+            if line["number"] is not None and not re.fullmatch(
+                r"\+?[0-9]{5,20}", line["number"]
+            ):
+                raise ConfigError(
+                    f"{path}.number: ожидается номер длиной 5–20 цифр"
+                )
+            if not isinstance(line["number_format"], str) or line["number_format"] not in {
+                "e164",
+                "national",
+                "russian_11",
+                "trunk_8",
+            }:
+                raise ConfigError(
+                    f"{path}.number_format: недопустимый формат набора"
+                )
+            if not isinstance(line["caller_id_header"], str) or line["caller_id_header"] not in {
+                "from",
+                "pai",
+            }:
+                raise ConfigError(
+                    f"{path}.caller_id_header: допустимы from или pai"
+                )
+            proxy = line["outbound_proxy"]
+            _string(proxy, f"{path}.outbound_proxy", nullable=True)
+            if proxy is not None and not re.fullmatch(
+                r"(?:sips?:)?(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?",
+                proxy,
+            ):
+                raise ConfigError(
+                    f"{path}.outbound_proxy: ожидался SIP proxy host[:port]"
+                )
+            addresses = line["source_addresses"]
+            if not isinstance(addresses, list) or any(
+                not isinstance(item, str) for item in addresses
+            ):
+                raise ConfigError(f"{path}.source_addresses: ожидался список IP/CIDR")
+            for address in addresses:
+                try:
+                    ipaddress.ip_network(address, strict=False)
+                except ValueError as exc:
+                    raise ConfigError(
+                        f"{path}.source_addresses: некорректный адрес {address!r}"
+                    ) from exc
+            codecs = line["codecs"]
+            if (
+                not isinstance(codecs, list)
+                or not codecs
+                or any(
+                    not isinstance(codec, str)
+                    or codec not in {"alaw", "ulaw", "g729"}
+                    for codec in codecs
+                )
+                or len(set(codecs)) != len(codecs)
+            ):
+                raise ConfigError(
+                    f"{path}.codecs: выберите уникальные кодеки alaw, ulaw или g729"
+                )
+            if not isinstance(line["dtmf_mode"], str) or line["dtmf_mode"] not in {
+                "rfc4733",
+                "info",
+                "inband",
+            }:
+                raise ConfigError(
+                    f"{path}.dtmf_mode: допустимы rfc4733, info или inband"
+                )
+            _integer(
+                line["registration_expiration"],
+                f"{path}.registration_expiration",
+                60,
+                3600,
+            )
+            _integer(line["qualify_frequency"], f"{path}.qualify_frequency", 15, 3600)
+            incoming = line["incoming_subscribers"]
+            if not isinstance(incoming, list) or any(
+                not isinstance(item, str) for item in incoming
+            ):
+                raise ConfigError(
+                    f"{path}.incoming_subscribers: ожидался список логинов"
+                )
+            if line["enabled"]:
+                if not server or not line["number"]:
+                    raise ConfigError(
+                        f"{path}: для включённой линии укажите сервер и номер"
+                    )
+                if line["connection"] == "registration" and not line["username"]:
+                    raise ConfigError(
+                        f"{path}.username: укажите логин для SIP-регистрации"
+                    )
+                if line["connection"] == "ip_auth" and not addresses:
+                    raise ConfigError(
+                        f"{path}.source_addresses: для IP-аутентификации укажите "
+                        "адреса SIP-провайдера"
+                    )
+                if line["transport"] != "tls" and not addresses:
+                    raise ConfigError(
+                        f"{path}.source_addresses: для входящих UDP/TCP вызовов "
+                        "укажите адреса SIP-провайдера"
+                    )
 
     for modem_name, modem in modems.items():
         for extension in modem["incoming_subscribers"]:
             if extension not in extensions:
                 raise ConfigError(
                     f"modems.{modem_name}.incoming_subscribers: "
+                    f"абонент {extension!r} не объявлен"
+                )
+    for line_name, line in virtual_numbers.items():
+        for extension in line["incoming_subscribers"]:
+            if extension not in extensions:
+                raise ConfigError(
+                    f"virtual_numbers.{line_name}.incoming_subscribers: "
                     f"абонент {extension!r} не объявлен"
                 )
 

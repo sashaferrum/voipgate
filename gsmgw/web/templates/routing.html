@@ -41,7 +41,7 @@
       {% if test_result.internal %}
       <div class="notice success">Внутренний вызов: {{ test_result.internal }} · без модема</div>
       {% else %}
-      <div class="notice success">Нормализованный номер: {{ test_result.normalized }} · модем: {{ test_result.modem or "не выбран: выключен или абонент не найден" }}</div>
+      <div class="notice success">Нормализованный номер: {{ test_result.normalized }} · приоритетный канал: {{ test_result.source or "не выбран: выключен или абонент не найден" }}</div>
       {% endif %}
     {% else %}
       <div class="notice error">{{ test_result.error }}</div>

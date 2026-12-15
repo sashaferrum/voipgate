@@ -176,3 +176,95 @@ def test_dialplan_has_no_routing_to_disabled_modem():
     assert "Dial(Quectel/modem2/" not in outputs["extensions.conf"]
     assert 'QUECTEL_STATUS(modem1)}" = "2"' in outputs["extensions.conf"]
     assert "initstate=stop" in outputs["quectel.conf"]
+
+
+def test_virtual_number_registration_and_incoming_fanout_are_generated():
+    config = example_config()
+    line = config["virtual_numbers"]["virtual1"]
+    line.update(
+        enabled=True,
+        server="sip.provider.example",
+        username="account-1",
+        number="+74951234567",
+        caller_id_header="pai",
+        source_addresses=["203.0.113.10/32"],
+        incoming_subscribers=["1001", "1002"],
+    )
+    config["subscribers"][0]["outgoing"] = "virtual1"
+
+    outputs = generate_asterisk_configs(
+        config,
+        example_passwords(),
+        trunk_passwords={"virtual1": "provider-secret"},
+    )
+
+    assert "[virtual1]\ntype=endpoint" in outputs["pjsip.conf"]
+    assert "outbound_auth=virtual1-auth" in outputs["pjsip.conf"]
+    assert "send_pai=yes" in outputs["pjsip.conf"]
+    assert "type=registration" in outputs["pjsip.conf"]
+    assert "client_uri=sip:account-1@sip.provider.example:5060" in outputs["pjsip.conf"]
+    assert "match=203.0.113.10/32" in outputs["pjsip.conf"]
+    assert "password=provider-secret" in outputs["pjsip.conf"]
+    assert "Dial(PJSIP/1001&PJSIP/1002,45)" in outputs["extensions.conf"]
+    assert "Dial(PJSIP/${GSMGW_DIALED}@virtual1,60)" in outputs["extensions.conf"]
+    assert "Dial(Quectel/modem1/${GSMGW_NUMBER},60)" in outputs["extensions.conf"]
+
+
+def test_ip_authenticated_virtual_number_uses_source_identification_without_registration():
+    config = example_config()
+    line = config["virtual_numbers"]["virtual2"]
+    line.update(
+        enabled=True,
+        connection="ip_auth",
+        server="sip.provider.example",
+        number="74951234567",
+        source_addresses=["203.0.113.0/24", "2001:db8::/32"],
+    )
+
+    pjsip = generate_asterisk_configs(
+        config, example_passwords()
+    )["pjsip.conf"]
+
+    assert "[virtual2-registration]" not in pjsip
+    assert "[virtual2-auth]" not in pjsip
+    assert "[virtual2-identify]" in pjsip
+    assert "match=203.0.113.0/24,2001:db8::/32" in pjsip
+
+
+def test_virtual_number_number_formats_and_any_priority():
+    config = example_config()
+    line = config["virtual_numbers"]["virtual1"]
+    line.update(
+        enabled=True,
+        server="sip.provider.example",
+        username="account-1",
+        number="74951234567",
+        source_addresses=["203.0.113.10/32"],
+        number_format="trunk_8",
+    )
+    config["subscribers"][0]["outgoing"] = "any_virtual_first"
+
+    outputs = generate_asterisk_configs(
+        config, example_passwords(), trunk_passwords={"virtual1": "secret"}
+    )
+    dialplan = outputs["extensions.conf"]
+
+    assert "Set(GSMGW_DIALED=8${GSMGW_NUMBER:2})" in dialplan
+    assert dialplan.index("Gosub(gsmgw-trunk-availability,s,1(virtual1))") < dialplan.index(
+        'GotoIf($["${QUECTEL_STATUS(modem1)}" = "2"]?dial_modem1)'
+    )
+
+
+def test_registration_password_is_required_only_for_registration_mode():
+    config = example_config()
+    line = config["virtual_numbers"]["virtual1"]
+    line.update(
+        enabled=True,
+        server="sip.provider.example",
+        username="account-1",
+        number="+74951234567",
+        source_addresses=["203.0.113.10/32"],
+    )
+
+    with pytest.raises(ConfigError, match="trunk_passwords.virtual1"):
+        generate_asterisk_configs(config, example_passwords())

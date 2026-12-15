@@ -11,16 +11,29 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_generates_boot_configs_from_persisted_settings(tmp_path, monkeypatch):
     config_path = tmp_path / "config.yaml"
+    config = load_config(ROOT / "config.yaml")
+    config["virtual_numbers"]["virtual1"].update(
+        enabled=True,
+        server="sip.provider.example",
+        username="account-1",
+        number="+74951234567",
+        source_addresses=["203.0.113.10/32"],
+    )
     config_path.write_text(
-        yaml.safe_dump(load_config(ROOT / "config.yaml"), allow_unicode=True),
+        yaml.safe_dump(config, allow_unicode=True),
         encoding="utf-8",
     )
     passwords_path = tmp_path / "secrets" / "sip-passwords.yaml"
     passwords_path.parent.mkdir()
     passwords_path.write_text("{}\n", encoding="utf-8")
+    trunk_passwords_path = passwords_path.parent / "trunk-passwords.yaml"
+    trunk_passwords_path.write_text("virtual1: provider-secret\n", encoding="utf-8")
     runtime_dir = tmp_path / "run" / "asterisk"
     monkeypatch.setattr("gsmgw.configgen.CONFIG_PATH", config_path)
     monkeypatch.setattr("gsmgw.configgen.PASSWORDS_PATH", passwords_path)
+    monkeypatch.setattr(
+        "gsmgw.configgen.TRUNK_PASSWORDS_PATH", trunk_passwords_path
+    )
     monkeypatch.setattr("gsmgw.configgen.RUNTIME_DIR", runtime_dir)
 
     generate_runtime_configs()
@@ -48,6 +61,9 @@ def test_generates_boot_configs_from_persisted_settings(tmp_path, monkeypatch):
     assert "[csv]" in (runtime_dir / "cdr.conf").read_text(encoding="utf-8")
     assert "console => notice,warning,error,security" in (
         runtime_dir / "logger.conf"
+    ).read_text(encoding="utf-8")
+    assert "password=provider-secret" in (
+        runtime_dir / "pjsip.conf"
     ).read_text(encoding="utf-8")
     for directory in ("astdb", "spool", "cdr-csv"):
         assert (runtime_dir.parent / directory).is_dir()

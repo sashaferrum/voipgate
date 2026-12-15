@@ -58,8 +58,15 @@ document.getElementById('copy-password').addEventListener('click', async () => {
     <input type="hidden" name="action" value="create">
     <label>Логин (2–8 цифр)<input name="extension" pattern="[0-9]{2,8}" required></label>
     <label>Отображаемое имя<input name="name" required></label>
-    <label>Исходящий модем
-      <select name="outgoing"><option value="any">Первый свободный</option><option value="modem1">modem1</option><option value="modem2">modem2</option></select>
+    <label>Исходящий канал
+      <select name="outgoing">
+        <option value="any">Любой, сначала мобильные</option>
+        <option value="any_virtual_first">Любой, сначала виртуальные</option>
+        <option value="modem1">Только modem1</option>
+        <option value="modem2">Только modem2</option>
+        <option value="virtual1">Только virtual1</option>
+        <option value="virtual2">Только virtual2</option>
+      </select>
     </label>
     <label>Комментарий<input name="comment"></label>
     <label class="check"><input type="checkbox" name="enabled" value="yes" checked> Включён</label>
@@ -73,11 +80,14 @@ document.getElementById('copy-password').addEventListener('click', async () => {
     <input type="hidden" name="extension" value="{{ subscriber.extension }}">
     <label>Логин<input value="{{ subscriber.extension }}" disabled></label>
     <label>Отображаемое имя<input name="name" value="{{ subscriber.name }}" required></label>
-    <label>Исходящий модем
+    <label>Исходящий канал
       <select name="outgoing">
-        <option value="any" {% if subscriber.outgoing == "any" %}selected{% endif %}>Первый свободный</option>
-        <option value="modem1" {% if subscriber.outgoing == "modem1" %}selected{% endif %}>modem1</option>
-        <option value="modem2" {% if subscriber.outgoing == "modem2" %}selected{% endif %}>modem2</option>
+        <option value="any" {% if subscriber.outgoing == "any" %}selected{% endif %}>Любой, сначала мобильные</option>
+        <option value="any_virtual_first" {% if subscriber.outgoing == "any_virtual_first" %}selected{% endif %}>Любой, сначала виртуальные</option>
+        <option value="modem1" {% if subscriber.outgoing == "modem1" %}selected{% endif %}>Только modem1</option>
+        <option value="modem2" {% if subscriber.outgoing == "modem2" %}selected{% endif %}>Только modem2</option>
+        <option value="virtual1" {% if subscriber.outgoing == "virtual1" %}selected{% endif %}>Только virtual1</option>
+        <option value="virtual2" {% if subscriber.outgoing == "virtual2" %}selected{% endif %}>Только virtual2</option>
       </select>
     </label>
     <label>Комментарий<input name="comment" value="{{ subscriber.comment }}"></label>

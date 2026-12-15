@@ -66,3 +66,54 @@ def test_watchdog_thresholds_must_be_positive():
     config["system"]["watchdog"]["min_run_mb"] = 0
     with pytest.raises(ConfigError, match="system.watchdog.min_run_mb"):
         validate_config(config)
+
+
+def test_virtual_number_defaults_are_disabled_and_configurable():
+    config = load_config(ROOT / "config.yaml")
+
+    assert set(config["virtual_numbers"]) == {"virtual1", "virtual2"}
+    assert all(not line["enabled"] for line in config["virtual_numbers"].values())
+
+    line = config["virtual_numbers"]["virtual1"]
+    line.update(
+        enabled=True,
+        server="sip.provider.example",
+        username="account-1",
+        number="+74951234567",
+        source_addresses=["203.0.113.10/32"],
+    )
+    validate_config(config)
+
+
+def test_ip_authenticated_virtual_line_requires_source_addresses():
+    config = load_config(ROOT / "config.yaml")
+    line = config["virtual_numbers"]["virtual1"]
+    line.update(
+        enabled=True,
+        connection="ip_auth",
+        server="sip.provider.example",
+        number="74951234567",
+    )
+
+    with pytest.raises(ConfigError, match="source_addresses"):
+        validate_config(config)
+
+
+def test_virtual_number_rejects_unsupported_codec_and_transport():
+    config = load_config(ROOT / "config.yaml")
+    line = config["virtual_numbers"]["virtual1"]
+    line["codecs"] = ["g722"]
+    with pytest.raises(ConfigError, match="кодеки"):
+        validate_config(config)
+
+    line["codecs"] = ["alaw"]
+    line["transport"] = "ws"
+    with pytest.raises(ConfigError, match="transport"):
+        validate_config(config)
+
+
+def test_legacy_config_without_virtual_numbers_remains_valid():
+    config = load_config(ROOT / "config.yaml")
+    config.pop("virtual_numbers")
+
+    validate_config(config)

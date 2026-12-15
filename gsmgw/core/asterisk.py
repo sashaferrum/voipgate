@@ -12,6 +12,7 @@ from gsmgw.core.config import ConfigError, validate_config
 
 _TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "templates" / "asterisk"
 _MODEMS = ("modem1", "modem2")
+_VIRTUAL_NUMBERS = ("virtual1", "virtual2")
 _PASSWORD = re.compile(r"[A-Za-z0-9_-]{20,}\Z")
 _ABSOLUTE_CONFIG_PATH = re.compile(r"/[A-Za-z0-9_./-]+\Z")
 
@@ -32,10 +33,17 @@ def _enabled_subscribers(config: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [subscriber for subscriber in config["subscribers"] if subscriber["enabled"]]
 
 
+def _sip_uri_host(host: str) -> str:
+    if host.startswith("[") and host.endswith("]"):
+        return host
+    return f"[{host}]" if ":" in host else host
+
+
 def generate_asterisk_configs(
     config: dict[str, Any],
     sip_passwords: Mapping[str, str],
     *,
+    trunk_passwords: Mapping[str, str] | None = None,
     certificate_file: str = "/data/gsmgw/secrets/server.crt",
     private_key_file: str = "/data/gsmgw/secrets/server.key",
 ) -> dict[str, str]:
@@ -56,6 +64,63 @@ def generate_asterisk_configs(
                 f"sip_passwords.{extension}: пароль должен содержать не менее "
                 "20 символов из латинских букв, цифр, дефиса и подчёркивания"
             )
+
+    trunk_passwords = trunk_passwords or {}
+    configured_virtual_numbers = config.get("virtual_numbers", {})
+    virtual_numbers: dict[str, dict[str, Any]] = {}
+    for name in _VIRTUAL_NUMBERS:
+        line = configured_virtual_numbers.get(name)
+        if not line:
+            continue
+        if not line["enabled"]:
+            virtual_numbers[name] = {**line, "enabled_subscribers": []}
+            continue
+        password = trunk_passwords.get(name)
+        if line["connection"] == "registration":
+            if not isinstance(password, str) or not password:
+                raise ConfigError(
+                    f"trunk_passwords.{name}: для регистрации нужен пароль провайдера"
+                )
+            if any(char in password for char in "\r\n;"):
+                raise ConfigError(
+                    f"trunk_passwords.{name}: пароль содержит недопустимые символы"
+                )
+        host = _sip_uri_host(line["server"])
+        scheme = "sips" if line["transport"] == "tls" else "sip"
+        proxy = line["outbound_proxy"]
+        if proxy:
+            proxy = proxy if proxy.startswith(("sip:", "sips:")) else f"{scheme}:{proxy}"
+        virtual_numbers[name] = {
+            **line,
+            "uri_host": host,
+            "scheme": scheme,
+            "safe_username": _safe_value(line["username"] or "", f"{name}.username"),
+            "safe_auth_username": _safe_value(
+                line["auth_username"] or line["username"] or "",
+                f"{name}.auth_username",
+            ),
+            "safe_from_user": _safe_value(
+                line["from_user"] or line["number"], f"{name}.from_user"
+            ),
+            "safe_from_domain": _safe_value(
+                _sip_uri_host(line["from_domain"] or line["server"]),
+                f"{name}.from_domain",
+            ),
+            "safe_number": _safe_value(line["number"], f"{name}.number"),
+            "safe_outbound_proxy": _safe_value(
+                proxy, f"{name}.outbound_proxy"
+            ) if proxy else None,
+            "safe_password": _safe_value(password or "", f"trunk_passwords.{name}"),
+            "safe_source_addresses": ",".join(line["source_addresses"]),
+            "enabled_subscribers": [
+                extension
+                for extension in line["incoming_subscribers"]
+                if any(
+                    subscriber["extension"] == extension
+                    for subscriber in subscribers
+                )
+            ],
+        }
 
     render_subscribers = []
     for subscriber in subscribers:
@@ -100,6 +165,16 @@ def generate_asterisk_configs(
         "subscribers": render_subscribers,
         "modems": modems,
         "modem_names": _MODEMS,
+        "virtual_numbers": virtual_numbers,
+        "virtual_number_names": _VIRTUAL_NUMBERS,
+        "virtual_transport_udp": any(
+            line.get("enabled") and line.get("transport") == "udp"
+            for line in virtual_numbers.values()
+        ),
+        "virtual_transport_tcp": any(
+            line.get("enabled") and line.get("transport") == "tcp"
+            for line in virtual_numbers.values()
+        ),
         "routing": config["routing"],
         "incoming_timeout": config["routing"].get("incoming_timeout", 45),
         "certificate_file": certificate_file,

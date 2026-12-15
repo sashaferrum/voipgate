@@ -146,6 +146,46 @@ def test_rules_restrict_management_to_each_interface_and_use_configured_ports():
     assert not any(rule[-1] == "gsmgw-web" and "from" not in rule for rule in rules)
 
 
+@pytest.mark.parametrize("transport", ["udp", "tcp"])
+def test_provider_sip_rules_are_limited_to_configured_source_addresses(transport):
+    config = deepcopy(load_config(ROOT / "config.yaml"))
+    config["virtual_numbers"]["virtual1"].update(
+        enabled=True,
+        server="sip.provider.example",
+        username="account-1",
+        number="+74951234567",
+        transport=transport,
+        source_addresses=["203.0.113.10/32"],
+    )
+
+    rules = security.desired_rules(config, [])
+
+    assert (
+        "allow", "in", "from", "203.0.113.10/32", "to", "any",
+        "port", "5060", "proto", transport, "comment", "gsmgw-trunk",
+    ) in rules
+    assert not any(
+        rule[-1] == "gsmgw-trunk" and "from" not in rule
+        for rule in rules
+    )
+
+
+def test_tls_provider_reuses_existing_sip_listener_without_extra_firewall_rule():
+    config = deepcopy(load_config(ROOT / "config.yaml"))
+    config["virtual_numbers"]["virtual1"].update(
+        enabled=True,
+        server="sip.provider.example",
+        username="account-1",
+        number="+74951234567",
+        transport="tls",
+    )
+
+    rules = security.desired_rules(config, [])
+
+    assert ("allow", "5061/tcp", "comment", "gsmgw-sip") in rules
+    assert not any(rule[-1] == "gsmgw-trunk" for rule in rules)
+
+
 def test_reconcile_removes_obsolete_rules_and_is_idempotent(monkeypatch):
     config = load_config(ROOT / "config.yaml")
     addresses = [{

@@ -19,7 +19,13 @@ CONFIG = Path("/data/gsmgw/config.yaml")
 SYS_NET = Path("/sys/class/net")
 LOCK = Path("/run/lock/gsmgw-firewall.lock")
 _IFACE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}\Z")
-_TAGS = {"gsmgw-ssh", "gsmgw-web", "gsmgw-sip", "gsmgw-rtp"}
+_TAGS = {
+    "gsmgw-ssh",
+    "gsmgw-web",
+    "gsmgw-sip",
+    "gsmgw-rtp",
+    "gsmgw-trunk",
+}
 _LOCAL = tuple(
     ipaddress.ip_network(cidr)
     for cidr in (
@@ -101,6 +107,26 @@ def desired_rules(config: dict[str, Any], networks: list[tuple[str, str]]) -> se
         ("allow", f"{sip['tls_port']}/tcp", "comment", "gsmgw-sip"),
         ("allow", f"{sip['rtp_start']}:{sip['rtp_end']}/udp", "comment", "gsmgw-rtp"),
     }
+    for line in config.get("virtual_numbers", {}).values():
+        if not line["enabled"] or line["transport"] == "tls":
+            continue
+        for source in line["source_addresses"]:
+            rules.add(
+                (
+                    "allow",
+                    "in",
+                    "from",
+                    source,
+                    "to",
+                    "any",
+                    "port",
+                    "5060",
+                    "proto",
+                    line["transport"],
+                    "comment",
+                    "gsmgw-trunk",
+                )
+            )
     for interface, network in networks:
         for port, tag in ((22, "gsmgw-ssh"), (web_port, "gsmgw-web")):
             rules.add((
