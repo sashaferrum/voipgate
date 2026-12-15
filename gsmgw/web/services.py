@@ -278,6 +278,7 @@ def _virtual_number_statuses(
             else:
                 call_state = "Недоступна"
         result[name] = {
+            "enabled": "Включена" if enabled else "Выключена",
             "registration": registration,
             "call_state": call_state,
             "number": str(line.get("number") or "не задан"),

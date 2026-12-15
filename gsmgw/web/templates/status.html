@@ -42,6 +42,7 @@
   <article class="card">
     <h2>{{ "Виртуальный номер 1" if line == "virtual1" else "Виртуальный номер 2" }}</h2>
     <dl class="status-details">
+      <dt>Линия</dt><dd data-live="{{ line }}-enabled">{{ details.enabled }}</dd>
       <dt>Номер</dt><dd data-live="{{ line }}-number">{{ details.number }}</dd>
       <dt>Регистрация</dt><dd data-live="{{ line }}-registration">{{ details.registration }}</dd>
       <dt>Состояние</dt><dd data-live="{{ line }}-state">{{ details.call_state }}</dd>

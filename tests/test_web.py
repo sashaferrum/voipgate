@@ -1243,12 +1243,25 @@ def test_virtual_number_status_distinguishes_registration_busy_and_unavailable()
     )
 
     assert states["virtual1"] == {
+        "enabled": "Включена",
         "registration": "Зарегистрирована",
         "call_state": "Занята",
         "number": "+74951234567",
     }
     assert states["virtual2"]["registration"] == "IP-аутентификация"
     assert states["virtual2"]["call_state"] == "Недоступна"
+
+    disabled_states = _virtual_number_statuses(
+        {
+            "virtual1": {"enabled": False},
+            "virtual2": {"enabled": False},
+        },
+        None,
+        None,
+        None,
+    )
+    assert disabled_states["virtual1"]["enabled"] == "Выключена"
+    assert disabled_states["virtual2"]["enabled"] == "Выключена"
 
 
 def test_status_reports_unrecognized_asterisk_metrics(tmp_path):

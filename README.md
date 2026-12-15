@@ -1023,7 +1023,7 @@ https://github.com/sashaferrum/voipgate, ветка `main`. При измене�
 соответственно `0700` и `0600`. Пример:
 
 ```json
-{"url": "https://github.com/OWNER/REPOSITORY.git", "branch": "main"}
+{"url": "https://github.com/sashaferrum/voipgate", "branch": "main"}
 ```
 
 На странице «Система» в разделе обновления показывается выбранная ветка, кроме

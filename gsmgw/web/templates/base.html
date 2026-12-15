@@ -17,7 +17,11 @@
         GSM-VoIP шлюз
       </a>
       {% if session.get('admin') %}
-      <nav>
+      <button class="menu-toggle" type="button" aria-expanded="false"
+              aria-controls="main-nav logout-form" hidden>
+        <span aria-hidden="true">☰</span> Меню
+      </button>
+      <nav id="main-nav" aria-label="Основное меню">
         <a href="{{ url_for('web.status') }}">Статус</a>
         <a href="{{ url_for('web.subscribers') }}">Абоненты</a>
         <a href="{{ url_for('web.incoming') }}">Входящие</a>
@@ -28,7 +32,7 @@
         <a href="{{ url_for('web.security_settings') }}">Безопасность</a>
         <a href="{{ url_for('web.system') }}">Система</a>
       </nav>
-      <form method="post" action="{{ url_for('web.logout') }}" class="logout">
+      <form method="post" action="{{ url_for('web.logout') }}" class="logout" id="logout-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="link-button" type="submit">Выйти</button>
       </form>
@@ -42,5 +46,8 @@
     {% block content %}{% endblock %}
   </main>
   <footer>GSM-VoIP шлюз · локальный интерфейс администратора</footer>
+  {% if session.get('admin') %}
+  <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
+  {% endif %}
 </body>
 </html>
