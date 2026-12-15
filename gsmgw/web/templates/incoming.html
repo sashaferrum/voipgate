@@ -32,10 +32,37 @@
       </div>
     </article>
   {% endfor %}
+  {% for line in ("virtual1", "virtual2") %}
+    <article class="card incoming-modem">
+      <h2>Виртуальный номер {{ loop.index }}</h2>
+      <p>Выберите абонентов, которым будет одновременно поступать звонок с этой линии.</p>
+      <div class="incoming-controls" hidden>
+        <label for="{{ line }}-search">Найти абонента</label>
+        <input id="{{ line }}-search" type="search" placeholder="Имя или номер" autocomplete="off">
+        <div class="incoming-list-actions">
+          <span class="muted incoming-count" aria-live="polite"></span>
+          <button type="button" class="secondary incoming-clear">Снять отметки</button>
+        </div>
+      </div>
+      <div class="incoming-list" role="group" aria-label="Абоненты виртуального номера {{ loop.index }}" tabindex="0">
+      {% for subscriber in config.get("subscribers", []) %}
+      <label class="check incoming-subscriber">
+        <input type="checkbox" name="{{ line }}" value="{{ subscriber.extension }}"
+          {% if subscriber.extension in config.get("virtual_numbers", {}).get(line, {}).get("incoming_subscribers", []) %}checked{% endif %}
+          {% if not subscriber.enabled %}disabled{% endif %}>
+        {{ subscriber.name }} ({{ subscriber.extension }}){% if not subscriber.enabled %} — выключен{% endif %}
+      </label>
+      {% else %}
+      <p class="muted">Абонентов пока нет.</p>
+      {% endfor %}
+      <p class="muted incoming-no-results" hidden>Абоненты не найдены.</p>
+      </div>
+    </article>
+  {% endfor %}
   </section>
   <section class="card">
     <h2>Общие настройки</h2>
-    <label class="incoming-timeout">Таймаут вызова для обоих модемов, секунд
+    <label class="incoming-timeout">Таймаут вызова для модемов и виртуальных номеров, секунд
       <input type="number" name="incoming_timeout" min="1" max="300" value="{{ config.get('routing', {}).get('incoming_timeout', 45) }}" required>
     </label>
   </section>

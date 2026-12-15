@@ -2,7 +2,6 @@
 {% block title %}Виртуальные номера · GSM-VoIP шлюз{% endblock %}
 {% block content %}
 <h1>Виртуальные номера</h1>
-<p>Две независимые SIP-линии. Укажите параметры, выданные провайдером; пароли не отображаются и хранятся отдельно от config.yaml.</p>
 <div class="notice warning">Для входящих UDP/TCP вызовов укажите адреса SIP-серверов провайдера и настройте проброс SIP/RTP на основном роутере. Правила межсетевого экрана разрешат сигнализацию только с перечисленных адресов. Для G.729 проверьте, что провайдер также предлагает G.711a: преобразование G.729 может требовать отдельного кодека Asterisk.</div>
 <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -87,24 +86,9 @@
         </div>
       </details>
 
-      <h3>Входящие вызовы</h3>
-      <p>Вызов поступит одновременно всем выбранным включённым абонентам.</p>
-      <div class="incoming-list" role="group" aria-label="Абоненты {{ name }}">
-      {% for subscriber in config.get("subscribers", []) %}
-        <label class="check">
-          <input type="checkbox" name="{{ name }}_incoming_subscribers" value="{{ subscriber.extension }}"
-            {% if subscriber.extension in line.incoming_subscribers %}checked{% endif %}
-            {% if not subscriber.enabled %}disabled{% endif %}>
-          {{ subscriber.name }} ({{ subscriber.extension }}){% if not subscriber.enabled %} — выключен{% endif %}
-        </label>
-      {% else %}
-        <p class="muted">Абоненты пока не настроены.</p>
-      {% endfor %}
-      </div>
     </article>
   {% endfor %}
   </section>
   <button type="submit">Сохранить настройки виртуальных линий</button>
 </form>
-<p class="muted">Для каждой линии допускается один одновременный исходящий или входящий разговор. Общий таймаут входящих задаётся на странице «Входящие».</p>
 {% endblock %}

@@ -417,7 +417,7 @@ def test_virtual_number_form_saves_provider_password_separately_and_never_render
     assert saved_passwords == {"virtual1": "provider-secret"}
 
 
-def test_incoming_form_saves_both_modems_and_shared_timeout(tmp_path, monkeypatch):
+def test_incoming_form_saves_modems_virtual_numbers_and_shared_timeout(tmp_path, monkeypatch):
     app, client, config_path, _ = _client(tmp_path)
     config = load_config(config_path)
     config["subscribers"] = [
@@ -427,6 +427,7 @@ def test_incoming_form_saves_both_modems_and_shared_timeout(tmp_path, monkeypatc
     ]
     config["modems"]["modem1"]["incoming_subscribers"] = ["1001"]
     config["modems"]["modem2"]["incoming_subscribers"] = ["1002"]
+    config["virtual_numbers"]["virtual1"]["incoming_subscribers"] = ["1002"]
     config_path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
     saved = []
     gateway = app.extensions["gsmgw_gateway"]
@@ -434,18 +435,21 @@ def test_incoming_form_saves_both_modems_and_shared_timeout(tmp_path, monkeypatc
     monkeypatch.setattr(gateway, "load_passwords", lambda: {})
 
     page = client.get("/incoming").get_data(as_text=True)
-    assert page.count('class="secondary incoming-clear"') == 2
-    assert page.count('type="search"') == 2
+    assert page.count('class="secondary incoming-clear"') == 4
+    assert page.count('type="search"') == 4
     assert page.index("Общие настройки") < page.index("Сохранить настройки входящих")
     response = client.post("/incoming", data={
         "csrf_token": _csrf(client, "/incoming"),
         "modem2": ["1001", "1002"],
+        "virtual1": ["1001"],
         "incoming_timeout": "60",
     })
 
     assert response.status_code == 302
     assert saved[0]["modems"]["modem1"]["incoming_subscribers"] == []
     assert saved[0]["modems"]["modem2"]["incoming_subscribers"] == ["1001", "1002"]
+    assert saved[0]["virtual_numbers"]["virtual1"]["incoming_subscribers"] == ["1001"]
+    assert saved[0]["virtual_numbers"]["virtual2"]["incoming_subscribers"] == []
     assert saved[0]["routing"]["incoming_timeout"] == 60
 
 

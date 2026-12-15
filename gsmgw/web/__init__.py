@@ -688,9 +688,6 @@ def create_app(
                         qualify_frequency=int(
                             request.form.get(f"{name}_qualify_frequency", "60")
                         ),
-                        incoming_subscribers=request.form.getlist(
-                            f"{name}_incoming_subscribers"
-                        ),
                     )
                     password = request.form.get(f"{name}_password", "")
                     if request.form.get(f"{name}_clear_password") == "yes":
@@ -729,6 +726,10 @@ def create_app(
                 for modem in _MODEMS:
                     config["modems"][modem]["incoming_subscribers"] = (
                         request.form.getlist(modem)
+                    )
+                for line in _VIRTUAL_NUMBERS:
+                    config["virtual_numbers"][line]["incoming_subscribers"] = (
+                        request.form.getlist(line)
                     )
                 config["routing"]["incoming_timeout"] = int(
                     request.form.get("incoming_timeout", "45")
