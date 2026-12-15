@@ -57,31 +57,17 @@
     <button class="danger" type="submit">Загрузить резервную копию</button>
   </form>
 </section>
-<section class="card">
-  <h2>Пароль администратора</h2>
-  <form method="post">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="action" value="password">
-    <label>Текущий пароль<input type="password" name="current_password" required autocomplete="current-password"></label>
-    <label>Новый пароль (не менее 14 символов)<input type="password" name="new_password" minlength="14" required autocomplete="new-password"></label>
-    <label>Повторите новый пароль<input type="password" name="confirm_password" minlength="14" required autocomplete="new-password"></label>
-    <button type="submit">Изменить пароль</button>
-  </form>
-</section>
 <section class="grid two">
-  <article class="card ram-logs-card">
-    <h2>Журналы в RAM</h2>
-    {% for name, contents in logs.items() %}
-      <details><summary>{{ name }}</summary><pre class="log">{{ contents }}</pre></details>
-    {% endfor %}
-    <div class="flush-controls">
-      <p class="muted">Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке.</p>
-      <form method="post">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="action" value="flush">
-        <button class="secondary" type="submit">Сохранить логи и журнал звонков диск</button>
-      </form>
-    </div>
+  <article class="card">
+    <h2>Пароль администратора</h2>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="password">
+      <label>Текущий пароль<input type="password" name="current_password" required autocomplete="current-password"></label>
+      <label>Новый пароль (не менее 14 символов)<input type="password" name="new_password" minlength="14" required autocomplete="new-password"></label>
+      <label>Повторите новый пароль<input type="password" name="confirm_password" minlength="14" required autocomplete="new-password"></label>
+      <button type="submit">Изменить пароль</button>
+    </form>
   </article>
   <article class="card">
     <h2>Обслуживание</h2>
@@ -117,5 +103,19 @@
     </form>
   </article>
 </section>
+<article class="card ram-logs-card">
+  <h2>Журналы в RAM</h2>
+  {% for name, contents in logs.items() %}
+    <details><summary>{{ name }}</summary><pre class="log">{{ contents }}</pre></details>
+  {% endfor %}
+  <div class="flush-controls">
+    <p class="muted">Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке.</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="flush">
+      <button class="secondary" type="submit">Сохранить логи и журнал звонков диск</button>
+    </form>
+  </div>
+</article>
 <script src="{{ url_for('static', filename='system.js') }}" defer></script>
 {% endblock %}

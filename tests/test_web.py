@@ -427,11 +427,22 @@ def test_shutdown_requires_confirmation_and_uses_privileged_helper(tmp_path, mon
 def test_system_page_places_flush_button_in_ram_logs_card(tmp_path):
     _, client, _, _ = _client(tmp_path)
     page = client.get("/system").get_data(as_text=True)
-    logs_card = page.split('<h2>Журналы в RAM</h2>', 1)[1].split("</article>", 1)[0]
-    maintenance_card = page.split('<h2>Обслуживание</h2>', 1)[1]
+    password_heading = page.index("<h2>Пароль администратора</h2>")
+    maintenance_heading = page.index("<h2>Обслуживание</h2>")
+    logs_heading = page.index("<h2>Журналы в RAM</h2>")
+    settings_grid_start = page.rfind('<section class="grid two">', 0, password_heading)
+    settings_grid_end = page.index("</section>", settings_grid_start)
+    settings_grid = page[settings_grid_start:settings_grid_end]
+    assert password_heading < maintenance_heading < settings_grid_end
+    assert "<h2>Обслуживание</h2>" in settings_grid
+    assert logs_heading > settings_grid_end
+    assert page.rfind('<article class="card ram-logs-card">') > settings_grid_end
 
-    note = "Текущие логи и журнал звонков хранятся в оперативной памяти и удаляться при перезагрузке."
-    button = "Сохранить логи на диск"
+    logs_card = page.split('<h2>Журналы в RAM</h2>', 1)[1].split("</article>", 1)[0]
+    maintenance_card = page.split('<h2>Обслуживание</h2>', 1)[1].split("</article>", 1)[0]
+
+    note = "Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке."
+    button = "Сохранить логи и журнал звонков диск"
     assert logs_card.index(note) < logs_card.index(button)
     assert 'name="action" value="flush"' in logs_card
     assert button not in maintenance_card
