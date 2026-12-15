@@ -1319,6 +1319,37 @@ def test_failed_asterisk_reload_rolls_back_runtime_and_config(tmp_path):
     assert "module reload chan_quectel.so" in calls
 
 
+def test_saving_config_keeps_powered_off_modem_driver_stopped(tmp_path):
+    config_path = tmp_path / "data" / "config.yaml"
+    runtime = tmp_path / "run"
+    asterisk_dir = runtime / "asterisk"
+    config_path.parent.mkdir(parents=True)
+    asterisk_dir.mkdir(parents=True)
+    config_path.write_bytes((ROOT / "config.yaml").read_bytes())
+    (config_path.parent / "modem-power.json").write_text(
+        '{"modem1": false, "modem2": true}\n', encoding="utf-8"
+    )
+    gateway = Gateway(
+        config_path,
+        tmp_path / "data" / "secrets",
+        runtime,
+        asterisk_dir / "asterisk.conf",
+        watchdog_socket=runtime / "modem.sock",
+        cdr_dir=tmp_path / "cdr",
+        logs_dir=tmp_path / "logs",
+        hardware_path=tmp_path / "hardware.yaml",
+        runner=lambda args, **_kwargs: subprocess.CompletedProcess(args, 0, "", ""),
+    )
+
+    gateway.save_config(deepcopy(load_config(ROOT / "config.yaml")), {})
+
+    states = [
+        line for line in (asterisk_dir / "quectel.conf").read_text(encoding="utf-8").splitlines()
+        if line.startswith("initstate=")
+    ]
+    assert states == ["initstate=stop", "initstate=start"]
+
+
 def test_imei_checksum_validation():
     assert _valid_imei("490154203237518")
     assert not _valid_imei("490154203237519")

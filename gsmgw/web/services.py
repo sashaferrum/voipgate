@@ -20,6 +20,7 @@ from typing import Any, Callable, Iterator
 import yaml
 
 from gsmgw.core.asterisk import generate_asterisk_configs
+from gsmgw.core.power import load_power_states
 from gsmgw.core.config import ConfigError, validate_config
 from gsmgw.modem_state import modem_state_is_healthy
 from gsmgw.network import validate_wifi_password, wireless_interfaces
@@ -769,7 +770,10 @@ class Gateway:
             if item["enabled"]
         }
         active_passwords = {key: value for key, value in passwords.items() if key in active}
-        generated = generate_asterisk_configs(config, active_passwords)
+        powered = load_power_states(
+            self.config_path.parent / "modem-power.json", self.hardware_path
+        )
+        generated = generate_asterisk_configs(config, active_passwords, powered=powered)
         self.secrets_dir.mkdir(parents=True, exist_ok=True)
         asterisk_dir = self.asterisk_conf.parent
         asterisk_dir.mkdir(parents=True, exist_ok=True)

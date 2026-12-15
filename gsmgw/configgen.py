@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 from pathlib import Path
@@ -11,7 +10,8 @@ from typing import Any
 import yaml
 
 from gsmgw.core.asterisk import generate_asterisk_configs
-from gsmgw.core.config import load_config, load_hardware
+from gsmgw.core.power import load_power_states
+from gsmgw.core.config import load_config
 
 CONFIG_PATH = Path(os.environ.get("GSMGW_CONFIG", "/data/gsmgw/config.yaml"))
 PASSWORDS_PATH = Path(
@@ -105,32 +105,6 @@ def _write_atomic(path: Path, contents: bytes) -> None:
         raise
 
 
-def _load_power_states(path: Path, hardware_path: Path) -> dict[str, bool]:
-    """Состояние питания модемов так же, как его определяет watchdog при старте."""
-    names = ("modem1", "modem2")
-    try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-        if (not isinstance(saved, dict) or set(saved) != set(names)
-                or any(type(saved[name]) is not bool for name in names)):
-            raise ValueError("некорректное состояние питания")
-        return saved
-    except FileNotFoundError:
-        pass
-    except OSError:
-        # Не удалось прочитать: драйвер запускается, лишь шум в журнале хуже недоступных модемов
-        return dict.fromkeys(names, True)
-    except (ValueError, UnicodeError):
-        return dict.fromkeys(names, False)
-    try:
-        hardware = load_hardware(hardware_path)
-    except (OSError, ValueError):
-        return dict.fromkeys(names, True)
-    return {
-        name: hardware["modems"][name]["power"]["default_state"] == "on"
-        for name in names
-    }
-
-
 def generate_runtime_configs() -> None:
     config = load_config(CONFIG_PATH)
     passwords = _load_passwords(PASSWORDS_PATH)
@@ -144,7 +118,7 @@ def generate_runtime_configs() -> None:
         for extension, password in passwords.items()
         if extension in active_extensions
     }
-    powered = _load_power_states(
+    powered = load_power_states(
         CONFIG_PATH.parent / "modem-power.json", CONFIG_PATH.parent / "hardware.yaml"
     )
     generated = generate_asterisk_configs(config, active_passwords, powered=powered)
