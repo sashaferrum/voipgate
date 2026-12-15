@@ -11,24 +11,29 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="{{ url_for('web.status') }}">GSM-VoIP шлюз</a>
-    {% if session.get('admin') %}
-    <nav>
-      <a href="{{ url_for('web.status') }}">Статус</a>
-      <a href="{{ url_for('web.subscribers') }}">Абоненты</a>
-      <a href="{{ url_for('web.incoming') }}">Входящие</a>
-      <a href="{{ url_for('web.modems') }}">Модемы</a>
-      <a href="{{ url_for('web.virtual_numbers') }}">Виртуальные номера</a>
-      <a href="{{ url_for('web.cdr') }}">Журнал звонков</a>
-      <a href="{{ url_for('web.routing') }}">Правила набора</a>
-      <a href="{{ url_for('web.security_settings') }}">Безопасность</a>
-      <a href="{{ url_for('web.system') }}">Система</a>
-    </nav>
-    <form method="post" action="{{ url_for('web.logout') }}" class="logout">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="link-button" type="submit">Выйти</button>
-    </form>
-    {% endif %}
+    <div class="topbar-inner">
+      <a class="brand" href="{{ url_for('web.status') }}">
+        <img src="{{ url_for('static', filename='apple-touch-icon.png') }}" alt="">
+        GSM-VoIP шлюз
+      </a>
+      {% if session.get('admin') %}
+      <nav>
+        <a href="{{ url_for('web.status') }}">Статус</a>
+        <a href="{{ url_for('web.subscribers') }}">Абоненты</a>
+        <a href="{{ url_for('web.incoming') }}">Входящие</a>
+        <a href="{{ url_for('web.modems') }}">Модемы</a>
+        <a href="{{ url_for('web.virtual_numbers') }}">Виртуальные номера</a>
+        <a href="{{ url_for('web.cdr') }}">Журнал звонков</a>
+        <a href="{{ url_for('web.routing') }}">Правила набора</a>
+        <a href="{{ url_for('web.security_settings') }}">Безопасность</a>
+        <a href="{{ url_for('web.system') }}">Система</a>
+      </nav>
+      <form method="post" action="{{ url_for('web.logout') }}" class="logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="link-button" type="submit">Выйти</button>
+      </form>
+      {% endif %}
+    </div>
   </header>
   <main>
     {% for category, message in get_flashed_messages(with_categories=true) %}

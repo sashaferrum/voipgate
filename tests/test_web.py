@@ -40,6 +40,8 @@ def test_web_pages_reference_favicon_assets(tmp_path):
     assert b"favicon-32.png" in page.data
     assert b"favicon.ico" in page.data
     assert b"apple-touch-icon.png" in page.data
+    assert b'<a class="brand" href="/">' in page.data
+    assert b'<img src="/static/apple-touch-icon.png" alt="">' in page.data
 
     for filename in ("favicon-32.png", "favicon.ico", "apple-touch-icon.png"):
         assert client.get(f"/static/{filename}").status_code == 200
@@ -485,8 +487,19 @@ def test_shutdown_requires_confirmation_and_uses_privileged_helper(tmp_path, mon
 def test_system_page_places_flush_button_in_ram_logs_card(tmp_path):
     _, client, _, _ = _client(tmp_path)
     page = client.get("/system").get_data(as_text=True)
+    password_heading = page.index("<h2>Пароль администратора</h2>")
+    maintenance_heading = page.index("<h2>Обслуживание</h2>")
+    logs_heading = page.index("<h2>Журналы в RAM</h2>")
+    settings_grid_start = page.rfind('<section class="grid two">', 0, password_heading)
+    settings_grid_end = page.index("</section>", settings_grid_start)
+    settings_grid = page[settings_grid_start:settings_grid_end]
+    assert password_heading < maintenance_heading < settings_grid_end
+    assert "<h2>Обслуживание</h2>" in settings_grid
+    assert logs_heading > settings_grid_end
+    assert page.rfind('<article class="card ram-logs-card">') > settings_grid_end
+
     logs_card = page.split('<h2>Журналы в RAM</h2>', 1)[1].split("</article>", 1)[0]
-    maintenance_card = page.split('<h2>Обслуживание</h2>', 1)[1]
+    maintenance_card = page.split('<h2>Обслуживание</h2>', 1)[1].split("</article>", 1)[0]
 
     note = "Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке."
     button = "Сохранить логи и журнал звонков диск"
@@ -1041,7 +1054,7 @@ def test_system_requests_fail2ban_journal(tmp_path):
 
     _, client, _, _ = _client(tmp_path, runner=runner)
     assert "fail2ban.log" in client.get("/system").get_data(as_text=True)
-    assert ["journalctl", "--boot", "--no-pager", "-n", "80", "-u", "fail2ban.service"] in calls
+    assert ["journalctl", "--boot", "--no-pager", "--reverse", "-n", "80", "-u", "fail2ban.service"] in calls
 
 
 def test_status_shows_compact_modem_watchdog_and_subscriber_details(tmp_path):
@@ -1423,10 +1436,68 @@ def test_failed_asterisk_reload_rolls_back_runtime_and_config(tmp_path):
     assert "module reload chan_quectel.so" in calls
 
 
+def test_saving_config_keeps_powered_off_modem_driver_stopped(tmp_path):
+    config_path = tmp_path / "data" / "config.yaml"
+    runtime = tmp_path / "run"
+    asterisk_dir = runtime / "asterisk"
+    config_path.parent.mkdir(parents=True)
+    asterisk_dir.mkdir(parents=True)
+    config_path.write_bytes((ROOT / "config.yaml").read_bytes())
+    (config_path.parent / "modem-power.json").write_text(
+        '{"modem1": false, "modem2": true}\n', encoding="utf-8"
+    )
+    gateway = Gateway(
+        config_path,
+        tmp_path / "data" / "secrets",
+        runtime,
+        asterisk_dir / "asterisk.conf",
+        watchdog_socket=runtime / "modem.sock",
+        cdr_dir=tmp_path / "cdr",
+        logs_dir=tmp_path / "logs",
+        hardware_path=tmp_path / "hardware.yaml",
+        runner=lambda args, **_kwargs: subprocess.CompletedProcess(args, 0, "", ""),
+    )
+
+    gateway.save_config(deepcopy(load_config(ROOT / "config.yaml")), {})
+
+    states = [
+        line for line in (asterisk_dir / "quectel.conf").read_text(encoding="utf-8").splitlines()
+        if line.startswith("initstate=")
+    ]
+    assert states == ["initstate=stop", "initstate=start"]
+
+
 def test_imei_checksum_validation():
     assert _valid_imei("490154203237518")
     assert not _valid_imei("490154203237519")
     assert not _valid_imei("49015420323751")
+
+
+def test_power_off_stops_driver_first_and_restores_it_when_watchdog_fails(tmp_path):
+    calls = []
+
+    def runner(args, **_kwargs):
+        calls.append(args[-1])
+        output = "0 active channels\n" if args[-1] == "core show channels count" else ""
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    gateway = Gateway(
+        tmp_path / "config.yaml",
+        tmp_path / "secrets",
+        tmp_path / "run",
+        tmp_path / "asterisk.conf",
+        watchdog_socket=tmp_path / "missing.sock",
+        cdr_dir=tmp_path / "cdr",
+        logs_dir=tmp_path / "logs",
+        hardware_path=tmp_path / "hardware.yaml",
+        runner=runner,
+    )
+
+    with pytest.raises(GatewayError):
+        gateway.set_modem_power("modem1", "off")
+    assert calls == [
+        "core show channels count", "quectel stop now modem1", "quectel start modem1",
+    ]
 
 
 def test_modem_at_command_rejects_cli_separators(tmp_path):

@@ -67,3 +67,28 @@ def test_generates_boot_configs_from_persisted_settings(tmp_path, monkeypatch):
     ).read_text(encoding="utf-8")
     for directory in ("astdb", "spool", "cdr-csv"):
         assert (runtime_dir.parent / directory).is_dir()
+
+
+def test_manually_powered_off_modem_is_not_started_by_driver(tmp_path, monkeypatch):
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        yaml.safe_dump(load_config(ROOT / "config.yaml"), allow_unicode=True),
+        encoding="utf-8",
+    )
+    (tmp_path / "modem-power.json").write_text(
+        '{"modem1": false, "modem2": true}\n', encoding="utf-8"
+    )
+    passwords_path = tmp_path / "sip-passwords.yaml"
+    passwords_path.write_text("{}\n", encoding="utf-8")
+    runtime_dir = tmp_path / "run" / "asterisk"
+    monkeypatch.setattr("gsmgw.configgen.CONFIG_PATH", config_path)
+    monkeypatch.setattr("gsmgw.configgen.PASSWORDS_PATH", passwords_path)
+    monkeypatch.setattr("gsmgw.configgen.RUNTIME_DIR", runtime_dir)
+
+    generate_runtime_configs()
+
+    states = [
+        line for line in (runtime_dir / "quectel.conf").read_text(encoding="utf-8").splitlines()
+        if line.startswith("initstate=")
+    ]
+    assert states == ["initstate=stop", "initstate=start"]

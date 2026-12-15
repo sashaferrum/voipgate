@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 
 from gsmgw.core.asterisk import generate_asterisk_configs
+from gsmgw.core.power import load_power_states
 from gsmgw.core.config import load_config
 
 CONFIG_PATH = Path(os.environ.get("GSMGW_CONFIG", "/data/gsmgw/config.yaml"))
@@ -141,7 +142,13 @@ def generate_runtime_configs() -> None:
         if extension in active_extensions
     }
     generated = generate_asterisk_configs(
-        config, active_passwords, trunk_passwords=trunk_passwords
+        config,
+        active_passwords,
+        trunk_passwords=trunk_passwords,
+        powered=load_power_states(
+            CONFIG_PATH.parent / "modem-power.json",
+            CONFIG_PATH.parent / "hardware.yaml",
+        ),
     )
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True, mode=0o750)
     for directory in ("astdb", "spool", "cdr-csv"):

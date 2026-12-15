@@ -46,6 +46,7 @@ def generate_asterisk_configs(
     trunk_passwords: Mapping[str, str] | None = None,
     certificate_file: str = "/data/gsmgw/secrets/server.crt",
     private_key_file: str = "/data/gsmgw/secrets/server.key",
+    powered: Mapping[str, bool] | None = None,
 ) -> dict[str, str]:
     """Сформировать PJSIP, dialplan, RTP и chan_quectel конфигурации."""
     validate_config(config)
@@ -140,6 +141,8 @@ def generate_asterisk_configs(
             **config["modems"][name],
             "data_path": f"/dev/gsm{name[-1]}-at",
             "voice_path": f"/dev/gsm{name[-1]}-voice",
+            "start_driver": config["modems"][name]["enabled"]
+            and (powered or {}).get(name, True),
             "enabled_subscribers": [
                 extension
                 for extension in config["modems"][name]["incoming_subscribers"]

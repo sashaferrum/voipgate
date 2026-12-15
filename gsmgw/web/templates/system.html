@@ -8,8 +8,8 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="network">
     <label>TLS порт<input type="number" name="tls_port" min="1" max="65535" value="{{ config.get('sip', {}).get('tls_port', 5061) }}" required></label>
-    <label>Внешний адрес (IP/DNS, пусто — прямой IP)<input name="external_address" value="{{ config.get('sip', {}).get('external_address') or '' }}"></label>
-    <label>Локальная сеть CIDR<input name="local_net" value="{{ config.get('sip', {}).get('local_net') or '' }}"></label>
+    <label>Внешний адрес<br>(IP/DNS, пусто - прямой IP)<input name="external_address" value="{{ config.get('sip', {}).get('external_address') or '' }}"></label>
+    <label>Локальная сеть CIDR<br>(например, 192.168.1.0/24)<input name="local_net" value="{{ config.get('sip', {}).get('local_net') or '' }}"></label>
     <label>RTP от<input type="number" name="rtp_start" min="1024" max="65535" value="{{ config.get('sip', {}).get('rtp_start', 10000) }}" required></label>
     <label>RTP до<input type="number" name="rtp_end" min="1024" max="65535" value="{{ config.get('sip', {}).get('rtp_end', 10100) }}" required></label>
     <button type="submit">Сохранить сеть</button>
@@ -26,7 +26,7 @@
 {% set network = config.get("system", {}).get("network", {}) %}
 <section class="card">
   <h2>Wi-Fi и маршрут в интернет</h2>
-  <p>Проводное подключение остаётся доступным для веб-интерфейса. При включённом Wi-Fi весь исходящий трафик использует Wi-Fi; при его потере автоматического перехода на проводной интернет нет.</p>
+  <p>Проводное подключение остаётся доступным для веб-интерфейса. При включённом Wi-Fi весь исходящий трафик использует Wi-Fi; при его потере автоматического перехода на проводной интернет нет. Поддерживаются сети WPA/WPA2-Personal.</p>
   <form method="post" class="grid form-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="wifi">
@@ -57,31 +57,17 @@
     <button class="danger" type="submit">Загрузить резервную копию</button>
   </form>
 </section>
-<section class="card">
-  <h2>Пароль администратора</h2>
-  <form method="post">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="action" value="password">
-    <label>Текущий пароль<input type="password" name="current_password" required autocomplete="current-password"></label>
-    <label>Новый пароль (не менее 14 символов)<input type="password" name="new_password" minlength="14" required autocomplete="new-password"></label>
-    <label>Повторите новый пароль<input type="password" name="confirm_password" minlength="14" required autocomplete="new-password"></label>
-    <button type="submit">Изменить пароль</button>
-  </form>
-</section>
 <section class="grid two">
-  <article class="card ram-logs-card">
-    <h2>Журналы в RAM</h2>
-    {% for name, contents in logs.items() %}
-      <details><summary>{{ name }}</summary><pre class="log">{{ contents }}</pre></details>
-    {% endfor %}
-    <div class="flush-controls">
-      <p class="muted">Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке.</p>
-      <form method="post">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="action" value="flush">
-        <button class="secondary" type="submit">Сохранить логи и журнал звонков диск</button>
-      </form>
-    </div>
+  <article class="card">
+    <h2>Пароль администратора</h2>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="password">
+      <label>Текущий пароль<input type="password" name="current_password" required autocomplete="current-password"></label>
+      <label>Новый пароль (не менее 14 символов)<input type="password" name="new_password" minlength="14" required autocomplete="new-password"></label>
+      <label>Повторите новый пароль<input type="password" name="confirm_password" minlength="14" required autocomplete="new-password"></label>
+      <button type="submit">Изменить пароль</button>
+    </form>
   </article>
   <article class="card">
     <h2>Обслуживание</h2>
@@ -117,5 +103,19 @@
     </form>
   </article>
 </section>
+<article class="card ram-logs-card">
+  <h2>Журналы в RAM</h2>
+  {% for name, contents in logs.items() %}
+    <details><summary>{{ name }}</summary><pre class="log">{{ contents }}</pre></details>
+  {% endfor %}
+  <div class="flush-controls">
+    <p class="muted">Текущие журналы хранятся в оперативной памяти и удаляться при перезагрузке.</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="flush">
+      <button class="secondary" type="submit">Сохранить логи и журнал звонков диск</button>
+    </form>
+  </div>
+</article>
 <script src="{{ url_for('static', filename='system.js') }}" defer></script>
 {% endblock %}
