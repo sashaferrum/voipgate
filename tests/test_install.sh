@@ -63,11 +63,18 @@ EOF
     id() { return 0; }
     install() { :; }
     stage_4
-    awk '$0 == "res_pjsip_nat" && previous == "--enable" { found = 1 }
-         { previous = $0 } END { exit !found }' "$tmp/order" || {
-        echo "NAT-модуль не включён в сборку Asterisk." >&2
-        exit 1
-    }
+    for required_module in \
+        res_pjsip_nat \
+        res_pjsip_outbound_authenticator_digest \
+        res_pjsip_outbound_registration \
+        func_groupcount; do
+        awk -v module="$required_module" \
+            '$0 == module && previous == "--enable" { found = 1 }
+             { previous = $0 } END { exit !found }' "$tmp/order" || {
+            echo "Обязательный модуль $required_module не включён в сборку Asterisk." >&2
+            exit 1
+        }
+    done
 )
 rm -f -- "$tmp/order"
 (

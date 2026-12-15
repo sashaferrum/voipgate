@@ -270,6 +270,8 @@ stage_4() {
         --enable res_pjsip_authenticator_digest \
         --enable res_pjsip_endpoint_identifier_user \
         --enable res_pjsip_nat \
+        --enable res_pjsip_outbound_authenticator_digest \
+        --enable res_pjsip_outbound_registration \
         --enable res_pjsip_registrar \
         --enable res_pjsip_sdp_rtp \
         --enable res_geolocation \
@@ -288,6 +290,7 @@ stage_4() {
         --enable res_speech \
         --enable func_callerid \
         --enable func_channel \
+        --enable func_groupcount \
         --enable func_logic \
         --enable func_strings \
         --enable pbx_config \
