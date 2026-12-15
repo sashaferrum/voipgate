@@ -65,6 +65,31 @@ def test_direct_public_address_does_not_add_nat_parameters():
     assert "local_net=" not in pjsip
 
 
+@pytest.mark.parametrize("transport", ["udp", "tcp"])
+def test_nat_parameters_are_added_to_enabled_virtual_number_transport(transport):
+    config = example_config()
+    config["virtual_numbers"]["virtual1"].update(
+        enabled=True,
+        server="sip.provider.example",
+        username="account-1",
+        number="+74951234567",
+        transport=transport,
+        source_addresses=["203.0.113.10/32"],
+    )
+
+    pjsip = generate_asterisk_configs(
+        config,
+        example_passwords(),
+        trunk_passwords={"virtual1": "provider-secret"},
+    )["pjsip.conf"]
+    section = pjsip.split(f"[transport-{transport}]\n", 1)[1].split("\n[", 1)[0]
+
+    assert "external_signaling_address=198.51.100.10" in section
+    assert "external_signaling_port=5060" in section
+    assert "external_media_address=198.51.100.10" in section
+    assert "local_net=192.168.10.0/24" in section
+
+
 @pytest.mark.parametrize(
     ("number", "expected"),
     [

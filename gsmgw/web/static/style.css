@@ -24,7 +24,7 @@ h3 { margin-bottom: .4rem; font-size: 1rem; }
 .grid { display: grid; gap: 1rem; }
 .grid.two { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 #modem-content { grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); }
-.grid.two.incoming-modems { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.grid.two.incoming-modems { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .incoming-modem { min-width: 0; }
 .incoming-list {
   max-height: 15rem; overflow-y: auto; padding: 0 .75rem;
@@ -120,6 +120,7 @@ footer { text-align: center; padding: 1.2rem; color: #63727b; font-size: .85rem;
   nav { width: 100%; gap: .6rem 1rem; }
   .logout { margin-left: 0; }
   main { margin-top: 1rem; }
+  .grid.two.incoming-modems { grid-template-columns: 1fr; }
 }
 @media (max-width: 550px) {
   .subscriber-password { align-items: stretch; flex-direction: column; }
