@@ -722,6 +722,11 @@ TCP-транспорты на порту 5060. Внешние NAT-адреса �
 Asterisk. Если `astdatadir` перенесён в `/run`, генератор runtime-конфигурации
 должен копировать туда `core-en_US.xml`.
 
+Для проверки доступности виртуального SIP-транка dialplan использует
+`DEVICE_STATE(PJSIP/<имя-транка>)`; поэтому в сборке обязателен `func_devstate`.
+Если модуль отсутствует, исходящий вызов завершается ошибкой
+`Function DEVICE_STATE not registered`.
+
 `quectel.conf` использует документированные опции зафиксированного форка
 chan_quectel: имена устройств `[modem1]`/`[modem2]`, `data=/dev/gsmN-at`,
 `uac=no`, `audio=/dev/gsmN-voice`, `context`, `group` и `initstate`. Голос идёт

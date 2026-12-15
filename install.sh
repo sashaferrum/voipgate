@@ -290,6 +290,7 @@ stage_4() {
         --enable res_speech \
         --enable func_callerid \
         --enable func_channel \
+        --enable func_devstate \
         --enable func_groupcount \
         --enable func_logic \
         --enable func_strings \

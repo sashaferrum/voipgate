@@ -67,6 +67,7 @@ EOF
         res_pjsip_nat \
         res_pjsip_outbound_authenticator_digest \
         res_pjsip_outbound_registration \
+        func_devstate \
         func_groupcount; do
         awk -v module="$required_module" \
             '$0 == module && previous == "--enable" { found = 1 }
