@@ -904,6 +904,9 @@ class Gateway:
             raise GatewayError("Неизвестный модем или команда питания.")
         if action == "off":
             self.ensure_idle()
+            # Без питания драйвер не должен бесконечно открывать отсутствующий /dev/gsmN-at
+            command = f"quectel stop now {modem}"
+            self._require_cli_success(self.asterisk_cli(command), command)
         try:
             socket_family = getattr(socket, "AF_UNIX", None)
             if socket_family is None:
@@ -913,10 +916,26 @@ class Gateway:
                 client.connect(str(self.watchdog_socket))
                 client.sendall(f"{modem} {action}\n".encode("ascii"))
                 response = client.recv(1024).decode("utf-8", errors="replace").strip()
-        except OSError as exc:
+        except (OSError, GatewayError) as exc:
+            self._restore_driver(modem, action)
+            if isinstance(exc, GatewayError):
+                raise
             raise GatewayError(f"Сокет управления watchdog недоступен: {exc}") from exc
         if response != "ok":
+            self._restore_driver(modem, action)
             raise GatewayError(f"Watchdog не выполнил команду: {response or 'нет ответа'}")
+        if action == "on" and self.load_config()["modems"][modem]["enabled"]:
+            command = f"quectel start {modem}"
+            self._require_cli_success(self.asterisk_cli(command), command)
+
+    def _restore_driver(self, modem: str, action: str) -> None:
+        """Вернуть драйвер, если выключение питания не состоялось."""
+        if action != "off":
+            return
+        try:
+            self.asterisk_cli(f"quectel start {modem}")
+        except GatewayError:
+            pass
 
     def ensure_idle(self) -> None:
         command = "core show channels count"
@@ -1039,7 +1058,7 @@ class Gateway:
         ):
             try:
                 output = self.runner(
-                    ["journalctl", "--boot", "--no-pager", "-n", "80", "-u", unit],
+                    ["journalctl", "--boot", "--no-pager", "--reverse", "-n", "80", "-u", unit],
                     capture_output=True,
                     text=True,
                     timeout=5,

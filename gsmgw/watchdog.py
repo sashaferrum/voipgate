@@ -49,6 +49,8 @@ def save_power_state(path: Path, states: dict[str, bool]) -> None:
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
+        # Генератор конфигурации (пользователь asterisk) читает файл при загрузке
+        os.chmod(temporary, 0o640)
         os.replace(temporary, path)
         if os.name == "posix":
             directory = os.open(path.parent, os.O_RDONLY)

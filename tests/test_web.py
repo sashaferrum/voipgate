@@ -983,7 +983,7 @@ def test_system_requests_fail2ban_journal(tmp_path):
 
     _, client, _, _ = _client(tmp_path, runner=runner)
     assert "fail2ban.log" in client.get("/system").get_data(as_text=True)
-    assert ["journalctl", "--boot", "--no-pager", "-n", "80", "-u", "fail2ban.service"] in calls
+    assert ["journalctl", "--boot", "--no-pager", "--reverse", "-n", "80", "-u", "fail2ban.service"] in calls
 
 
 def test_status_shows_compact_modem_watchdog_and_subscriber_details(tmp_path):
@@ -1323,6 +1323,33 @@ def test_imei_checksum_validation():
     assert _valid_imei("490154203237518")
     assert not _valid_imei("490154203237519")
     assert not _valid_imei("49015420323751")
+
+
+def test_power_off_stops_driver_first_and_restores_it_when_watchdog_fails(tmp_path):
+    calls = []
+
+    def runner(args, **_kwargs):
+        calls.append(args[-1])
+        output = "0 active channels\n" if args[-1] == "core show channels count" else ""
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    gateway = Gateway(
+        tmp_path / "config.yaml",
+        tmp_path / "secrets",
+        tmp_path / "run",
+        tmp_path / "asterisk.conf",
+        watchdog_socket=tmp_path / "missing.sock",
+        cdr_dir=tmp_path / "cdr",
+        logs_dir=tmp_path / "logs",
+        hardware_path=tmp_path / "hardware.yaml",
+        runner=runner,
+    )
+
+    with pytest.raises(GatewayError):
+        gateway.set_modem_power("modem1", "off")
+    assert calls == [
+        "core show channels count", "quectel stop now modem1", "quectel start modem1",
+    ]
 
 
 def test_modem_at_command_rejects_cli_separators(tmp_path):
