@@ -880,6 +880,35 @@ def test_cdr_displays_readable_incoming_and_outgoing_calls(tmp_path):
     assert list(service.cdr_rows()) == [outgoing, incoming]
 
 
+def test_cdr_virtual_number_calls_and_filters(tmp_path):
+    import csv
+
+    app, client, _, _ = _client(tmp_path)
+    runtime = app.extensions["gsmgw_gateway"].runtime_dir / "cdr-csv"
+    runtime.mkdir(parents=True)
+    calls = [
+        ["", "+74951234567", "+79991234567", "gsmgw-user-1003", "", "PJSIP/1003-abc",
+         "PJSIP/virtual1-def", "Dial", "PJSIP/+79991234567@virtual1,60",
+         "2026-12-11 14:00:00", "", "", "15", "8", "ANSWERED", "", "id"],
+        ["", "+74951234568", "s", "gsmgw-outbound", "", "PJSIP/1004-abc",
+         "", "Dial", "PJSIP/79990000000@virtual2,60",
+         "2026-12-11 14:01:00", "", "", "15", "0", "NO ANSWER", "", "id"],
+        ["", "+79995555555", "s", "gsmgw-in-virtual2", "", "PJSIP/virtual2-abc",
+         "PJSIP/1004-def", "Dial", "PJSIP/1003&PJSIP/1004,45",
+         "2026-12-11 14:02:00", "", "", "15", "8", "ANSWERED", "", "id"],
+    ]
+    with (runtime / "Master.csv").open("w", encoding="utf-8", newline="") as stream:
+        csv.writer(stream).writerows(calls)
+
+    page = client.get("/cdr", query_string={"interface": "virtual1", "caller": "1003"}).get_data(as_text=True)
+    assert "<td>1003</td><td>Виртуальный 1</td><td>+79991234567</td>" in page
+    assert "+74951234567</td>" not in page
+    page = client.get("/cdr", query_string={"interface": "virtual2"}).get_data(as_text=True)
+    assert "<td>1004</td><td>Виртуальный 2</td><td>79990000000</td>" in page
+    assert "<td>+79995555555</td><td>Виртуальный 2</td><td>1004</td>" in page
+    assert page.count("<tr>") == 3
+
+
 def test_cdr_filters_all_records_before_selecting_latest_100(tmp_path):
     import csv
     import gzip

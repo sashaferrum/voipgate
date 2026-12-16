@@ -161,7 +161,7 @@ def test_provider_sip_rules_are_limited_to_configured_source_addresses(transport
     rules = security.desired_rules(config, [])
 
     assert (
-        "allow", "in", "from", "203.0.113.10/32", "to", "any",
+        "allow", "from", "203.0.113.10/32", "to", "any",
         "port", "5060", "proto", transport, "comment", "gsmgw-trunk",
     ) in rules
     assert not any(
@@ -216,6 +216,39 @@ def test_reconcile_removes_obsolete_rules_and_is_idempotent(monkeypatch):
     import shlex
     old = "\n".join("ufw " + shlex.join(rule) for rule in rules)
     calls.clear()
+    security.apply()
+    assert calls == [["ip", "-j", "address", "show"], ["ufw", "show", "added"]]
+
+
+def test_reconcile_accepts_ufw_canonical_provider_rules(monkeypatch):
+    config = deepcopy(load_config(ROOT / "config.yaml"))
+    config["virtual_numbers"]["virtual1"].update(
+        enabled=True,
+        transport="udp",
+        source_addresses=["85.94.32.92", "85.94.32.80/28"],
+    )
+    existing = "\n".join(
+        [
+            "ufw allow 5061/tcp comment 'gsmgw-sip'",
+            "ufw allow 10000:10100/udp comment 'gsmgw-rtp'",
+            "ufw allow from 85.94.32.92 to any port 5060 proto udp comment 'gsmgw-trunk'",
+            "ufw allow from 85.94.32.80/28 to any port 5060 proto udp comment 'gsmgw-trunk'",
+        ]
+    )
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        if args == ["ip", "-j", "address", "show"]:
+            return "[]"
+        if args == ["ufw", "show", "added"]:
+            return existing
+        raise AssertionError(f"Unexpected UFW change: {args}")
+
+    monkeypatch.setattr(security, "_run", run)
+    monkeypatch.setattr(security, "physical_interfaces", lambda: set())
+    monkeypatch.setattr(security, "load_config", lambda _path: config)
+
     security.apply()
     assert calls == [["ip", "-j", "address", "show"], ["ufw", "show", "added"]]
 

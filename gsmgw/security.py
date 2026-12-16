@@ -114,7 +114,6 @@ def desired_rules(config: dict[str, Any], networks: list[tuple[str, str]]) -> se
             rules.add(
                 (
                     "allow",
-                    "in",
                     "from",
                     source,
                     "to",

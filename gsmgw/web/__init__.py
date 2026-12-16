@@ -839,7 +839,11 @@ def create_app(
             key: request.args.get(key, "").strip()
             for key in ("date_from", "date_to", "caller", "callee", "interface")
         }
-        interfaces = {"modem1": "Модем 1", "modem2": "Модем 2", "internal": "Внутренний"}
+        interfaces = {
+            "modem1": "Модем 1", "modem2": "Модем 2",
+            "virtual1": "Виртуальный 1", "virtual2": "Виртуальный 2",
+            "internal": "Внутренний",
+        }
         rows: list[dict[str, str]] = []
         try:
             dates = []

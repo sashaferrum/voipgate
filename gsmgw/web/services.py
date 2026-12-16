@@ -360,6 +360,11 @@ def cdr_summary(row: list[str]) -> dict[str, str]:
     source, destination, context = row[1:4]
     channel, destination_channel, last_data = row[5], row[6], row[8]
     modem = re.search(r"(?:Quectel/|gsmgw-in-)(modem[12])", " ".join((channel, destination_channel, last_data, context)), re.I)
+    virtual = re.search(
+        r"(?:gsmgw-in-|PJSIP/(?:[^/@,\s&]+@)?)(virtual[12])(?=[-/, &]|$)",
+        " ".join((context, channel, destination_channel, last_data)),
+        re.I,
+    )
     internal = (
         context.startswith("gsmgw-user-")
         and channel.startswith("PJSIP/")
@@ -371,8 +376,13 @@ def cdr_summary(row: list[str]) -> dict[str, str]:
         caller = source or "неизвестен"
     else:
         subscriber = re.search(r"PJSIP/(\d+)", channel)
-        caller = source or (subscriber.group(1) if subscriber else "неизвестен")
+        caller = (subscriber.group(1) if virtual and subscriber else source) or (
+            subscriber.group(1) if subscriber else "неизвестен"
+        )
         callee = destination or "неизвестен"
+        if virtual and destination in ("", "s"):
+            target = re.search(r"PJSIP/([^/@,\s&]+)@virtual[12](?=[, &]|$)", last_data, re.I)
+            callee = target.group(1) if target else "неизвестен"
     results = {
         "ANSWERED": "Состоялся",
         "NO ANSWER": "Нет ответа",
@@ -383,7 +393,11 @@ def cdr_summary(row: list[str]) -> dict[str, str]:
     return {
         "time": row[9] or "нет данных",
         "caller": caller,
-        "interface": f"Модем {modem.group(1)[-1]}" if modem else "Внутренний" if internal else "не определён",
+        "interface": (
+            f"Модем {modem.group(1)[-1]}" if modem
+            else f"Виртуальный {virtual.group(1)[-1]}" if virtual
+            else "Внутренний" if internal else "не определён"
+        ),
         "callee": callee,
         "result": results.get(row[14].upper(), row[14] or "нет данных"),
         "duration": f"{row[13]} с" if row[13].isdigit() else "нет данных",
