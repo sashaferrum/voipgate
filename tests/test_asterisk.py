@@ -66,6 +66,29 @@ def test_direct_public_address_does_not_add_nat_parameters():
 
 
 @pytest.mark.parametrize("transport", ["udp", "tcp"])
+def test_subscriber_reuses_registered_tls_transport_with_virtual_numbers(transport):
+    config = example_config()
+    config["virtual_numbers"]["virtual1"].update(
+        enabled=True,
+        server="sip.provider.example",
+        username="account-1",
+        number="+74951234567",
+        transport=transport,
+        source_addresses=["203.0.113.10/32"],
+    )
+    pjsip = generate_asterisk_configs(
+        config, example_passwords(), trunk_passwords={"virtual1": "provider-secret"}
+    )["pjsip.conf"]
+
+    for extension in ("1001", "1002"):
+        endpoint = pjsip.split(f"[{extension}]\ntype=endpoint\n", 1)[1].split("\n[", 1)[0]
+        assert "transport=" not in endpoint
+        assert "rewrite_contact=yes" in endpoint
+    assert "[transport-tls]\ntype=transport\nprotocol=tls" in pjsip
+    assert f"[virtual1]\ntype=endpoint\ntransport=transport-{transport}\n" in pjsip
+
+
+@pytest.mark.parametrize("transport", ["udp", "tcp"])
 def test_nat_parameters_are_added_to_enabled_virtual_number_transport(transport):
     config = example_config()
     config["virtual_numbers"]["virtual1"].update(

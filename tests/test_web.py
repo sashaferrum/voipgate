@@ -20,6 +20,7 @@ from gsmgw.core.config import load_config
 from gsmgw.web import _valid_imei, create_app, initialize_admin, initialize_default_admin
 from gsmgw.web.services import (
     Gateway, GatewayError, _format_asterisk_uptime, _modem_summary, _network_status,
+    _subscriber_statuses,
     _virtual_number_statuses, _watchdog_rows, route_label, cpu_load, system_metrics,
 )
 
@@ -1069,6 +1070,23 @@ def test_system_requests_fail2ban_journal(tmp_path):
     assert ["journalctl", "--boot", "--no-pager", "--reverse", "-n", "80", "-u", "fail2ban.service"] in calls
 
 
+@pytest.mark.parametrize(
+    ("contact_status", "expected"),
+    [
+        ("Unavail", "Зарегистрирован; проверка SIP не пройдена"),
+        ("Unknown", "Зарегистрирован; состояние неизвестно"),
+        ("Avail", "Доступен"),
+    ],
+)
+def test_subscriber_contact_status_distinguishes_registration(contact_status, expected):
+    subscribers = [{"extension": "1001", "name": "Анна", "enabled": True}]
+    contacts = (
+        "Contact: 1001/sip:1001@192.0.2.1:58688;transport=TLS "
+        f"e754c7de2d {contact_status} nan\n"
+    )
+    assert _subscriber_statuses(subscribers, contacts, "")[0]["state"] == expected
+
+
 def test_status_shows_compact_modem_watchdog_and_subscriber_details(tmp_path):
     commands = []
 
@@ -1091,6 +1109,7 @@ def test_status_shows_compact_modem_watchdog_and_subscriber_details(tmp_path):
                 "pjsip show contacts": (
                     "Contact: 1001/sip:1001@192.0.2.1:5061 1a2b Avail 27.1\n"
                     "Contact: 1002/sip:1002@192.0.2.2:5061 3c4d Avail 12.0\n"
+                    "Contact: 1005/sip:1005@192.0.2.5:5061 5e6f Unavail nan\n"
                 ),
                 "core show channels concise": (
                     "PJSIP/1002-00000001!from-internal!1002!1!Up!AppDial!\n"
@@ -1130,6 +1149,13 @@ def test_status_shows_compact_modem_watchdog_and_subscriber_details(tmp_path):
         {
             "extension": "1004",
             "name": "Глеб",
+            "enabled": True,
+            "outgoing": "any",
+            "comment": "",
+        },
+        {
+            "extension": "1005",
+            "name": "Денис",
             "enabled": True,
             "outgoing": "any",
             "comment": "",
@@ -1183,6 +1209,7 @@ def test_status_shows_compact_modem_watchdog_and_subscriber_details(tmp_path):
     assert "Борис" in page
     assert "Глеб" in page and "Не зарегистрирован" in page
     assert "Вера" in page and "Отключён" in page
+    assert re.search(r"Денис</td>\s*<td>Зарегистрирован; проверка SIP не пройдена</td>", page)
     assert "Обнаруженные модемы USB" not in page
     assert "State : Free" not in page
     system_card = page.split("<h2>Система</h2>", 1)[1].split("</article>", 1)[0]

@@ -187,9 +187,9 @@ def _subscriber_statuses(
         elif contact_states.get(extension) == "avail":
             state = "Доступен"
         elif contact_states.get(extension) == "unavail":
-            state = "Недоступен"
+            state = "Зарегистрирован; проверка SIP не пройдена"
         elif extension in contact_states:
-            state = "Нет данных"
+            state = "Зарегистрирован; состояние неизвестно"
         else:
             state = "Не зарегистрирован"
         result.append(
