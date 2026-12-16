@@ -24,6 +24,13 @@ def test_reboot_helper_requests_nonblocking_reboot(monkeypatch):
     assert calls == [["systemctl", "reboot", "--no-block"]]
 
 
+def test_restart_asterisk_helper_waits_for_systemd(monkeypatch):
+    calls = []
+    monkeypatch.setattr(security_control, "run", lambda args: calls.append(args))
+    assert security_control.handle({"action": "restart-asterisk"}) == {}
+    assert calls == [["systemctl", "restart", "asterisk.service"]]
+
+
 def test_update_helper_checks_source_before_starting_service(monkeypatch):
     calls = []
     def run(args):

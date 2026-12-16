@@ -1517,6 +1517,54 @@ def test_failed_asterisk_reload_rolls_back_runtime_and_config(tmp_path):
     assert "module reload chan_quectel.so" in calls
 
 
+@pytest.mark.parametrize("restart_fails", [False, True])
+def test_changing_tls_port_restarts_and_rolls_back_on_failure(tmp_path, monkeypatch, restart_fails):
+    app, _, config_path, _ = _client(tmp_path)
+    gateway = app.extensions["gsmgw_gateway"]
+    original_config = config_path.read_bytes()
+    runtime = gateway.asterisk_conf.parent
+    runtime.mkdir(parents=True)
+    (runtime / "pjsip.conf").write_text("old runtime\n", encoding="utf-8")
+    config = deepcopy(load_config(config_path))
+    old_port = config["sip"]["tls_port"]
+    config["sip"]["tls_port"] = 15061
+    ports = []
+    monkeypatch.setattr(gateway, "is_asterisk_running", lambda: True)
+
+    def restart(port):
+        ports.append(port)
+        assert yaml.safe_load(config_path.read_bytes())["sip"]["tls_port"] == port
+        if restart_fails and port == 15061:
+            raise GatewayError("не удалось запустить")
+
+    monkeypatch.setattr(gateway, "restart_asterisk", restart)
+    if restart_fails:
+        with pytest.raises(GatewayError, match="не удалось запустить"):
+            gateway.save_config(config, {})
+        assert config_path.read_bytes() == original_config
+        assert (runtime / "pjsip.conf").read_text(encoding="utf-8") == "old runtime\n"
+        assert ports == [15061, old_port]
+    else:
+        gateway.save_config(config, {})
+        assert ports == [15061]
+        assert "bind=0.0.0.0:15061" in (runtime / "pjsip.conf").read_text(encoding="utf-8")
+
+
+def test_restart_asterisk_checks_actual_tls_listener(tmp_path, monkeypatch):
+    app, _, _, _ = _client(tmp_path)
+    gateway = app.extensions["gsmgw_gateway"]
+    calls = []
+    monkeypatch.setattr(gateway, "security_control", lambda payload: calls.append(payload))
+    monkeypatch.setattr(
+        gateway, "asterisk_cli",
+        lambda command: subprocess.CompletedProcess(
+            command, 0, "Transport: transport-tls tls 0 0 0.0.0.0:15061\n", ""
+        ),
+    )
+    gateway.restart_asterisk(15061)
+    assert calls == [{"action": "restart-asterisk"}]
+
+
 def test_saving_config_keeps_powered_off_modem_driver_stopped(tmp_path):
     config_path = tmp_path / "data" / "config.yaml"
     runtime = tmp_path / "run"

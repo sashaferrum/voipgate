@@ -1132,7 +1132,7 @@ def create_app(
         except (OSError, GatewayError, subprocess.TimeoutExpired) as exc:
             flash(f"Сертификаты не загружены: {exc}", "error")
         else:
-            flash("Сертификат и ключ сохранены. Перечитайте TLS-транспорт Asterisk.", "success")
+            flash("Сертификат и ключ сохранены. Для гарантированного применения перезапустите Asterisk: текущие звонки прервутся.", "success")
         return redirect(url_for("web.system"))
 
     @web.get("/backup")

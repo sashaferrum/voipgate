@@ -735,6 +735,26 @@ class Gateway:
             + (output.strip() or "команда завершилась с ошибкой")
         )
 
+    def restart_asterisk(self, tls_port: int) -> None:
+        self.security_control({"action": "restart-asterisk"})
+        deadline = time.monotonic() + 30
+        last_error = "нет ответа"
+        while time.monotonic() < deadline:
+            try:
+                result = self.asterisk_cli("pjsip show transport transport-tls")
+                output = self._require_cli_success(result, "pjsip show transport transport-tls")
+                if re.search(
+                    rf"^\s*Transport:\s+transport-tls\s+tls\s+\d+\s+\d+\s+0\.0\.0\.0:{tls_port}\s*$",
+                    output,
+                    re.I | re.M,
+                ):
+                    return
+                last_error = "TLS-транспорт не слушает ожидаемый порт"
+            except GatewayError as exc:
+                last_error = str(exc)
+            time.sleep(1)
+        raise GatewayError(f"Asterisk не запустился с TLS-портом {tls_port}: {last_error}")
+
     def save_config(
         self,
         config: dict[str, Any],
@@ -928,13 +948,20 @@ class Gateway:
             name: self._read_optional(asterisk_dir / name) for name in generated
         }
         running = self.is_asterisk_running()
+        old_data = yaml.safe_load(old_config) if old_config is not None else None
+        old_sip = old_data.get("sip") if isinstance(old_data, dict) else None
+        old_port = old_sip.get("tls_port") if isinstance(old_sip, dict) else None
+        if running and type(old_port) is not int:
+            raise GatewayError("Не удалось определить прежний TLS-порт для отката.")
+        restart_needed = running and old_port != config["sip"]["tls_port"]
+        restart_attempted = False
 
         try:
             for name, contents in generated.items():
                 self._atomic_write(
                     asterisk_dir / name, contents.encode("utf-8"), 0o640
                 )
-            if running:
+            if running and not restart_needed:
                 for command in (
                     "module reload res_pjsip.so",
                     "dialplan reload",
@@ -960,6 +987,9 @@ class Gateway:
             self._atomic_write(
                 self.trunk_passwords_path, serialized_trunk_passwords, 0o600
             )
+            if restart_needed:
+                restart_attempted = True
+                self.restart_asterisk(config["sip"]["tls_port"])
             self._prune_backups()
         except (OSError, GatewayError, yaml.YAMLError, ConfigError) as exc:
             rollback_errors = []
@@ -981,7 +1011,12 @@ class Gateway:
                 )
             except OSError as rollback_exc:
                 rollback_errors.append(f"пароли SIP-транков: {rollback_exc}")
-            if running:
+            if restart_attempted and old_port is not None:
+                try:
+                    self.restart_asterisk(old_port)
+                except GatewayError as rollback_exc:
+                    rollback_errors.append(f"перезапуск Asterisk: {rollback_exc}")
+            elif running:
                 for command in (
                     "module reload res_pjsip.so",
                     "dialplan reload",

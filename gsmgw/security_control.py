@@ -124,6 +124,9 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
     if action == "reboot":
         run(["systemctl", "reboot", "--no-block"])
         return {}
+    if action == "restart-asterisk":
+        run(["systemctl", "restart", "asterisk.service"])
+        return {}
     if action == "status":
         ufw = run(["ufw", "status"]).stdout
         if "Status: active" in ufw:

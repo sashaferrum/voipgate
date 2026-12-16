@@ -86,6 +86,9 @@ def test_subscriber_reuses_registered_tls_transport_with_virtual_numbers(transpo
         assert "rewrite_contact=yes" in endpoint
     assert "[transport-tls]\ntype=transport\nprotocol=tls" in pjsip
     assert f"[virtual1]\ntype=endpoint\ntransport=transport-{transport}\n" in pjsip
+    for name in ("tls", transport):
+        section = pjsip.split(f"[transport-{name}]\n", 1)[1].split("\n[", 1)[0]
+        assert "allow_reload=no" in section
 
 
 @pytest.mark.parametrize("transport", ["udp", "tcp"])
