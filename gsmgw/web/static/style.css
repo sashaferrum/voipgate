@@ -5,6 +5,7 @@
   background: #f2f5f7;
   font-size: 15px;
 }
+html { scrollbar-gutter: stable; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 .topbar { background: #173a53; color: #fff; }
