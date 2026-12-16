@@ -282,6 +282,31 @@ def test_ip_authenticated_virtual_number_uses_source_identification_without_regi
     assert "match=203.0.113.0/24,2001:db8::/32" in pjsip
 
 
+@pytest.mark.parametrize("connection", ["registration", "ip_auth"])
+def test_virtual_number_incoming_caller_id_comes_from_provider(connection):
+    config = example_config()
+    config["virtual_numbers"]["virtual1"].update(
+        enabled=True,
+        connection=connection,
+        server="sip.provider.example",
+        username="account-1",
+        number="+74951234567",
+        source_addresses=["203.0.113.10/32"],
+    )
+
+    outputs = generate_asterisk_configs(
+        config, example_passwords(), trunk_passwords={"virtual1": "provider-secret"}
+    )
+    endpoint = outputs["pjsip.conf"].split(
+        "[virtual1]\ntype=endpoint\n", 1
+    )[1].split("\n[", 1)[0]
+
+    assert "callerid=" not in endpoint
+    assert "trust_id_inbound=yes" not in endpoint
+    assert "Set(CALLERID(num)=+74951234567)" in outputs["extensions.conf"]
+    assert 'callerid="Администратор" <1001>' in outputs["pjsip.conf"]
+
+
 def test_virtual_number_number_formats_and_any_priority():
     config = example_config()
     line = config["virtual_numbers"]["virtual1"]

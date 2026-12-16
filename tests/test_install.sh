@@ -64,6 +64,7 @@ EOF
     install() { :; }
     stage_4
     for required_module in \
+        res_pjsip_caller_id \
         res_pjsip_nat \
         res_pjsip_outbound_authenticator_digest \
         res_pjsip_outbound_registration \

@@ -268,6 +268,7 @@ stage_4() {
         --enable res_pjsip \
         --enable res_pjsip_session \
         --enable res_pjsip_authenticator_digest \
+        --enable res_pjsip_caller_id \
         --enable res_pjsip_endpoint_identifier_user \
         --enable res_pjsip_nat \
         --enable res_pjsip_outbound_authenticator_digest \
@@ -666,7 +667,7 @@ opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 deadline = time.monotonic() + 60
 while True:
     try:
-        for name in ("chan_quectel.so", "res_pjsip.so", "res_pjsip_nat.so", "chan_pjsip.so"):
+        for name in ("chan_quectel.so", "res_pjsip.so", "res_pjsip_nat.so", "res_pjsip_caller_id.so", "chan_pjsip.so"):
             if _module(name)["status"] != "ok":
                 raise RuntimeError(f"Модуль {name} не загружен.")
         if _tls(config["sip"]["tls_port"])["status"] != "ok":
