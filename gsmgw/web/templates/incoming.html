@@ -7,7 +7,7 @@
   <section class="grid two incoming-modems">
   {% for modem in ("modem1", "modem2") %}
     <article class="card incoming-modem">
-      <h2>{{ modem }}</h2>
+      <h2>Модем {{ loop.index }}</h2>
       <p>Выберите абонентов, которым будет одновременно поступать звонок с этого модема.</p>
       <div class="incoming-controls" hidden>
         <label for="{{ modem }}-search">Найти абонента</label>
