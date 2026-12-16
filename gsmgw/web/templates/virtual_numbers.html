@@ -9,7 +9,7 @@
   {% for name in line_names %}
     {% set line = config["virtual_numbers"][name] %}
     <article class="card">
-      <h2>{{ name }}</h2>
+      <h2>Виртуальный номер {{ loop.index }}</h2>
       <label class="check"><input type="checkbox" name="{{ name }}_enabled" value="yes" {% if line.enabled %}checked{% endif %}> Линия включена</label>
       <label>Способ подключения
         <select name="{{ name }}_connection">

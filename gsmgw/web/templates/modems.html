@@ -11,7 +11,7 @@
 {% for modem in ("modem1", "modem2") %}
   {% set settings = config.get("modems", {}).get(modem, {}) %}
   <article class="card">
-    <h2>{{ modem }}</h2>
+    <h2>Модем {{ loop.index }}</h2>
     <p><strong>Состояние драйвера:</strong></p>
     <pre class="modem-driver" data-live="{{ modem }}-driver">{{ status.get("modem_raw", {}).get(modem, "недоступно") }}</pre>
     <h3>Питание</h3>

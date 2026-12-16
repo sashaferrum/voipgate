@@ -42,6 +42,7 @@ def test_web_pages_reference_favicon_assets(tmp_path):
     assert b"apple-touch-icon.png" in page.data
     assert b'<a class="brand" href="/">' in page.data
     assert b'<img src="/static/apple-touch-icon.png" alt="">' in page.data
+    assert re.search(r'<a class="brand"[^>]*>.*?VOIG\s*</a>', page.get_data(as_text=True), re.S)
 
     for filename in ("favicon-32.png", "favicon.ico", "apple-touch-icon.png"):
         assert client.get(f"/static/{filename}").status_code == 200
@@ -371,6 +372,17 @@ def test_all_web_pages_render_without_hardware(tmp_path):
     ):
         response = client.get(path)
         assert response.status_code == 200, path
+
+
+def test_modem_and_virtual_number_card_titles(tmp_path):
+    _, client, _, _ = _client(tmp_path)
+
+    modems = client.get("/modems").get_data(as_text=True)
+    lines = client.get("/virtual-numbers").get_data(as_text=True)
+    assert re.findall(r"<h2>(.*?)</h2>", modems) == ["Модем 1", "Модем 2"]
+    assert re.findall(r"<h2>(.*?)</h2>", lines) == ["Виртуальный номер 1", "Виртуальный номер 2"]
+    assert 'data-live="modem1-driver"' in modems and 'data-live="modem2-driver"' in modems
+    assert 'name="virtual1_enabled"' in lines and 'name="virtual2_enabled"' in lines
 
 
 def test_virtual_number_form_saves_provider_password_separately_and_never_renders_it(tmp_path):
