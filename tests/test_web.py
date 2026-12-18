@@ -49,19 +49,6 @@ def test_web_pages_reference_favicon_assets(tmp_path):
         assert client.get(f"/static/{filename}").status_code == 200
 
 
-def test_status_defers_live_updates_until_scrolling_settles(tmp_path):
-    _, client, _, _ = _client(tmp_path)
-
-    page = client.get("/").get_data(as_text=True)
-    stylesheet = client.get("/static/style.css").get_data(as_text=True)
-
-    assert '<html lang="ru" class="status-page">' in page
-    assert "html.status-page { overflow-anchor: none; }" in stylesheet
-    assert "const scrollSettleInterval = 1500;" in page
-    assert "document.addEventListener(\"touchend\", finishTouch" in page
-    assert "await waitForScrollIdle();" in page
-
-
 def test_watchdog_shows_power_persistence_error():
     rows = _watchdog_rows({
         "available": True, "last_feed": "now", "power_state_error": "ошибка записи",

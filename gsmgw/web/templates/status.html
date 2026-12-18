@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% block title %}Статус · GSM-VoIP шлюз{% endblock %}
-{% block html_class %}status-page{% endblock %}
 {% block content %}
 <div class="page-heading">
   <div><h1>Статус шлюза</h1><p>Обновление данных каждые 3 секунды.</p></div>
@@ -158,32 +157,6 @@
     const message = warning.querySelector("span");
     const login = warning.querySelector("a");
     const refreshInterval = 3000;
-    const scrollSettleInterval = 1500;
-    let touchActive = false;
-    let lastScrollAt = 0;
-    let lastTouchAt = 0;
-
-    window.addEventListener("scroll", () => {
-      lastScrollAt = performance.now();
-    }, { passive: true });
-    document.addEventListener("touchstart", () => {
-      touchActive = true;
-    }, { passive: true });
-    function finishTouch() {
-      touchActive = false;
-      lastTouchAt = performance.now();
-    }
-    document.addEventListener("touchend", finishTouch, { passive: true });
-    document.addEventListener("touchcancel", finishTouch, { passive: true });
-
-    async function waitForScrollIdle() {
-      while (touchActive || (
-        Math.max(lastScrollAt, lastTouchAt) > 0 &&
-        performance.now() - Math.max(lastScrollAt, lastTouchAt) < scrollSettleInterval
-      )) {
-        await new Promise(resolve => window.setTimeout(resolve, 150));
-      }
-    }
 
     function showWarning(text, loginRequired) {
       message.textContent = text;
@@ -240,7 +213,6 @@
         if (!next) {
           throw new Error("Страница статуса не найдена в ответе");
         }
-        await waitForScrollIdle();
         applyStatus(next);
         warning.hidden = true;
       } catch (error) {
