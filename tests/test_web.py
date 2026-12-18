@@ -49,6 +49,16 @@ def test_web_pages_reference_favicon_assets(tmp_path):
         assert client.get(f"/static/{filename}").status_code == 200
 
 
+def test_status_disables_document_scroll_anchoring_for_live_updates(tmp_path):
+    _, client, _, _ = _client(tmp_path)
+
+    page = client.get("/").get_data(as_text=True)
+    stylesheet = client.get("/static/style.css").get_data(as_text=True)
+
+    assert '<html lang="ru" class="status-page">' in page
+    assert "html.status-page { overflow-anchor: none; }" in stylesheet
+
+
 def test_watchdog_shows_power_persistence_error():
     rows = _watchdog_rows({
         "available": True, "last_feed": "now", "power_state_error": "ошибка записи",
