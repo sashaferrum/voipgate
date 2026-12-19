@@ -12,6 +12,7 @@ Environment=GSMGW_HARDWARE=/data/gsmgw/hardware.yaml
 Environment=GSMGW_SECRETS=/data/gsmgw/secrets
 Environment=GSMGW_RUNTIME=/run/gsmgw
 Environment=GSMGW_ASTERISK_CONF=/run/gsmgw/asterisk/asterisk.conf
+ExecStartPre=+/bin/bash /opt/gsmgw/tools/repair-data-permissions.sh
 ExecStartPre=/usr/bin/test -r /data/gsmgw/secrets/admin.json
 ExecStart=/opt/gsmgw/venv/bin/python -m gsmgw.web
 Restart=on-failure

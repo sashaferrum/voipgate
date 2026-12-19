@@ -533,18 +533,17 @@ sudo -u asterisk /opt/gsmgw/venv/bin/python -m gsmgw.web init-admin
 
 Повторный запуск `init-admin` заменяет существующий пароль.
 
-Полный установщик настраивает права и службу автоматически. Для ручного
-восстановления доступа веб-процессу можно выполнить. Обновлятор также
-проверяет и восстанавливает права каталога конфигурации перед запуском служб
-после обновления и отката:
+Полный установщик настраивает права и службу автоматически. Перед запуском
+генератора конфигурации и `gsmgw-web.service` права `/data/gsmgw` и
+`config.yaml` проверяются и восстанавливаются привилегированным
+`repair-data-permissions.sh`. Обновлятор также восстанавливает их после
+обновления и отката. Для ручного восстановления на установленной версии
+выполните:
 
 ```sh
-sudo chown root:asterisk /data/gsmgw
-sudo chmod 2770 /data/gsmgw
+sudo /bin/bash /opt/gsmgw/tools/repair-data-permissions.sh
 sudo chown -R asterisk:asterisk /data/gsmgw/secrets
 sudo chmod 700 /data/gsmgw/secrets
-sudo chown root:asterisk /data/gsmgw/config.yaml
-sudo chmod 660 /data/gsmgw/config.yaml
 sudo install -m 644 systemd/gsmgw-web.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now gsmgw-web

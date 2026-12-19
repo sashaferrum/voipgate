@@ -798,16 +798,21 @@ class Gateway:
                     raise GatewayError(str(exc)) from exc
             if network["wifi_enabled"] and effective_password is None:
                 raise GatewayError("Для включения Wi-Fi укажите пароль сети.")
+            config_written = False
+            password_written = False
+            password_removed = False
             try:
                 self.secrets_dir.mkdir(parents=True, exist_ok=True)
                 if forget_password:
                     self.wifi_password_path.unlink(missing_ok=True)
+                    password_removed = old_password is not None
                 elif password is not None:
                     self._atomic_write(
                         self.wifi_password_path,
                         password.encode("utf-8"),
                         0o600,
                     )
+                    password_written = True
 
                 if old_config is not None:
                     backup = self.config_path.with_name(
@@ -818,12 +823,15 @@ class Gateway:
                     config, allow_unicode=True, sort_keys=False
                 ).encode("utf-8")
                 self._atomic_write(self.config_path, serialized, 0o640)
+                config_written = True
                 self.request_network_apply()
                 self._prune_backups()
             except (OSError, yaml.YAMLError) as exc:
                 try:
-                    self._restore_optional(self.config_path, old_config)
-                    self._restore_optional(self.wifi_password_path, old_password)
+                    if config_written:
+                        self._restore_optional(self.config_path, old_config)
+                    if password_written or password_removed:
+                        self._restore_optional(self.wifi_password_path, old_password)
                 except OSError as rollback_exc:
                     raise GatewayError(
                         f"Не удалось сохранить Wi-Fi-настройки: {exc}; "
@@ -955,6 +963,9 @@ class Gateway:
             raise GatewayError("Не удалось определить прежний TLS-порт для отката.")
         restart_needed = running and old_port != config["sip"]["tls_port"]
         restart_attempted = False
+        config_written = False
+        passwords_written = False
+        trunk_passwords_written = False
 
         try:
             for name, contents in generated.items():
@@ -983,10 +994,13 @@ class Gateway:
                 trunk_passwords, allow_unicode=True, sort_keys=True
             ).encode("utf-8")
             self._atomic_write(self.config_path, serialized_config, 0o640)
+            config_written = True
             self._atomic_write(self.passwords_path, serialized_passwords, 0o600)
+            passwords_written = True
             self._atomic_write(
                 self.trunk_passwords_path, serialized_trunk_passwords, 0o600
             )
+            trunk_passwords_written = True
             if restart_needed:
                 restart_attempted = True
                 self.restart_asterisk(config["sip"]["tls_port"])
@@ -997,20 +1011,23 @@ class Gateway:
                 self._restore_files(old_runtime, asterisk_dir)
             except OSError as rollback_exc:
                 rollback_errors.append(f"runtime: {rollback_exc}")
-            try:
-                self._restore_optional(self.config_path, old_config)
-            except OSError as rollback_exc:
-                rollback_errors.append(f"config.yaml: {rollback_exc}")
-            try:
-                self._restore_optional(self.passwords_path, old_passwords)
-            except OSError as rollback_exc:
-                rollback_errors.append(f"пароли SIP: {rollback_exc}")
-            try:
-                self._restore_optional(
-                    self.trunk_passwords_path, old_trunk_passwords
-                )
-            except OSError as rollback_exc:
-                rollback_errors.append(f"пароли SIP-транков: {rollback_exc}")
+            if config_written:
+                try:
+                    self._restore_optional(self.config_path, old_config)
+                except OSError as rollback_exc:
+                    rollback_errors.append(f"config.yaml: {rollback_exc}")
+            if passwords_written:
+                try:
+                    self._restore_optional(self.passwords_path, old_passwords)
+                except OSError as rollback_exc:
+                    rollback_errors.append(f"пароли SIP: {rollback_exc}")
+            if trunk_passwords_written:
+                try:
+                    self._restore_optional(
+                        self.trunk_passwords_path, old_trunk_passwords
+                    )
+                except OSError as rollback_exc:
+                    rollback_errors.append(f"пароли SIP-транков: {rollback_exc}")
             if restart_attempted and old_port is not None:
                 try:
                     self.restart_asterisk(old_port)

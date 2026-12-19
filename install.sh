@@ -574,10 +574,7 @@ install_application() {
 
 prepare_application_data() {
     local secrets="$DATA_DIR/secrets" tls_name admin_output
-    chown root:asterisk "$DATA_DIR"
-    chmod 2770 "$DATA_DIR"
-    chown root:asterisk "$DATA_DIR/config.yaml"
-    chmod 660 "$DATA_DIR/config.yaml"
+    GSMGW_DATA_DIR="$DATA_DIR" /bin/bash "$SOURCE_ROOT/tools/repair-data-permissions.sh"
     install -d -o asterisk -g asterisk -m 700 "$secrets"
     install -d -o asterisk -g asterisk -m 750 "$DATA_DIR/cdr" "$DATA_DIR/logs"
     runuser -u asterisk -- test -w "$DATA_DIR" ||

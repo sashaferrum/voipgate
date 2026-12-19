@@ -1517,6 +1517,40 @@ def test_failed_asterisk_reload_rolls_back_runtime_and_config(tmp_path):
     assert "module reload chan_quectel.so" in calls
 
 
+def test_failed_config_backup_does_not_restore_unchanged_config(tmp_path, monkeypatch):
+    config_path = tmp_path / "data" / "config.yaml"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_bytes((ROOT / "config.yaml").read_bytes())
+    gateway = Gateway(
+        config_path,
+        tmp_path / "data" / "secrets",
+        tmp_path / "run",
+        tmp_path / "run" / "asterisk" / "asterisk.conf",
+        watchdog_socket=tmp_path / "run" / "modem.sock",
+        cdr_dir=tmp_path / "cdr",
+        logs_dir=tmp_path / "logs",
+        hardware_path=tmp_path / "hardware.yaml",
+    )
+    writes = []
+    original_write = gateway._atomic_write
+
+    def fail_backup(path, contents, mode):
+        writes.append(path.name)
+        if ".bak" in path.name:
+            raise PermissionError("read-only data directory")
+        return original_write(path, contents, mode)
+
+    monkeypatch.setattr(gateway, "_atomic_write", fail_backup)
+    monkeypatch.setattr(gateway, "is_asterisk_running", lambda: False)
+
+    with pytest.raises(GatewayError, match="read-only data directory") as error:
+        gateway.save_config(deepcopy(load_config(config_path)), {})
+
+    assert "ошибки отката" not in str(error.value)
+    assert "config.yaml" not in writes
+    assert config_path.read_bytes() == (ROOT / "config.yaml").read_bytes()
+
+
 @pytest.mark.parametrize("restart_fails", [False, True])
 def test_changing_tls_port_restarts_and_rolls_back_on_failure(tmp_path, monkeypatch, restart_fails):
     app, _, config_path, _ = _client(tmp_path)

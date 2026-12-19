@@ -12,6 +12,7 @@ WorkingDirectory=/opt/gsmgw
 Environment=GSMGW_CONFIG=/data/gsmgw/config.yaml
 Environment=GSMGW_SECRETS=/data/gsmgw/secrets
 Environment=GSMGW_RUNTIME=/run/gsmgw
+ExecStartPre=+/bin/bash /opt/gsmgw/tools/repair-data-permissions.sh
 ExecStart=/opt/gsmgw/venv/bin/python -m gsmgw.configgen
 ProtectSystem=full
 ProtectHome=true
