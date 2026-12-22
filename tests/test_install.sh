@@ -47,6 +47,54 @@ summary="$(print_completion_summary)"
     echo "Одноразовый пароль не выведен последней строкой сводки." >&2
     exit 1
 }
+GSMGW_SYS_NET_DIR="$tmp/sys-class-net"
+export GSMGW_SYS_NET_DIR
+mkdir -p "$GSMGW_SYS_NET_DIR/lo" \
+    "$GSMGW_SYS_NET_DIR/end0/wireless" \
+    "$GSMGW_SYS_NET_DIR/lan9" \
+    "$GSMGW_SYS_NET_DIR/lan-other"
+printf '772\n' > "$GSMGW_SYS_NET_DIR/lo/type"
+printf '1\n' > "$GSMGW_SYS_NET_DIR/end0/type"
+printf '1\n' > "$GSMGW_SYS_NET_DIR/lan9/type"
+printf '1\n' > "$GSMGW_SYS_NET_DIR/lan-other/type"
+ip() {
+    if [ "$1 $2 $3" = "-4 route show" ]; then
+        echo "default via 192.0.2.1 dev lan9 proto dhcp"
+    elif [ "$1 $2 $3 $4 $5" = "-4 -o addr show dev" ]; then
+        case "$6" in
+            lan9) echo "2: lan9 inet 192.0.2.20/24 brd 192.0.2.255 scope global dynamic lan9" ;;
+            lan-other) echo "3: lan-other inet 192.0.2.21/24 brd 192.0.2.255 scope global lan-other" ;;
+        esac
+    fi
+}
+[ "$(detect_ethernet_ipv4)" = "192.0.2.20" ] || {
+    echo "Ethernet default-route не выбран для сертификата." >&2
+    exit 1
+}
+ip() {
+    if [ "$1 $2 $3" = "-4 route show" ]; then
+        return 0
+    elif [ "$1 $2 $3 $4 $5" = "-4 -o addr show dev" ]; then
+        case "$6" in
+            end0) echo "2: end0 inet 192.0.2.19/24 brd 192.0.2.255 scope global end0" ;;
+            lan-other) echo "3: lan-other inet 192.0.2.21/24 brd 192.0.2.255 scope global lan-other" ;;
+        esac
+    fi
+}
+[ "$(detect_ethernet_ipv4)" = "192.0.2.21" ] || {
+    echo "Ethernet без имени, привязанного к default route, не определён." >&2
+    exit 1
+}
+unset -f ip
+rm -f -- "$GSMGW_SYS_NET_DIR/lo/type" \
+    "$GSMGW_SYS_NET_DIR/end0/type" \
+    "$GSMGW_SYS_NET_DIR/lan9/type" \
+    "$GSMGW_SYS_NET_DIR/lan-other/type"
+rmdir "$GSMGW_SYS_NET_DIR/end0/wireless" \
+    "$GSMGW_SYS_NET_DIR/lo" "$GSMGW_SYS_NET_DIR/end0" \
+    "$GSMGW_SYS_NET_DIR/lan9" "$GSMGW_SYS_NET_DIR/lan-other" \
+    "$GSMGW_SYS_NET_DIR"
+unset GSMGW_SYS_NET_DIR
 (
     ASTERISK_SOURCE="$tmp/build/asterisk-test"
     mkdir -p "$ASTERISK_SOURCE/menuselect"

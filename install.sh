@@ -588,15 +588,64 @@ prepare_application_data() {
     )" || die "Не удалось создать или проверить пароль администратора."
     read_admin_init_output "$admin_output"
     if [ ! -e "$secrets/server.crt" ] || [ ! -e "$secrets/server.key" ]; then
-        [ -r /dev/tty ] || die "Для ввода имени TLS-сервера требуется терминал."
-        read -r -p "DNS-имя или IP для SIP-сертификата: " tls_name </dev/tty
-        [ -n "$tls_name" ] || die "Имя TLS-сервера не задано."
+        tls_name="$(detect_ethernet_ipv4)" ||
+            die "Не удалось определить локальный IPv4-адрес Ethernet для SIP-сертификата."
+        log "Для SIP-сертификата выбран локальный Ethernet-адрес $tls_name."
         sh "$SOURCE_ROOT/tools/generate-tls.sh" "$tls_name"
     fi
     runuser -u asterisk -- test -r "$secrets/server.crt" ||
         die "Сертификат недоступен пользователю asterisk."
     runuser -u asterisk -- test -r "$secrets/server.key" ||
         die "Ключ сертификата недоступен пользователю asterisk."
+}
+
+is_ethernet_interface() {
+    local interface="$1" net_root="${GSMGW_SYS_NET_DIR:-/sys/class/net}"
+    [ -r "$net_root/$interface/type" ] &&
+        [ "$(cat "$net_root/$interface/type")" = "1" ] &&
+        [ ! -e "$net_root/$interface/wireless" ] &&
+        [ ! -e "$net_root/$interface/phy80211" ]
+}
+
+ethernet_interface_ipv4() {
+    local interface="$1" address
+    is_ethernet_interface "$interface" || return 1
+    address="$(
+        ip -4 -o addr show dev "$interface" scope global 2>/dev/null |
+            awk 'match($4, /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\//) {
+                    sub(/\/.*/, "", $4); print $4; exit
+                }'
+    )"
+    [ -n "$address" ] || return 1
+    printf '%s\n' "$address"
+}
+
+detect_ethernet_ipv4() {
+    local interface address net_root="${GSMGW_SYS_NET_DIR:-/sys/class/net}"
+    while read -r interface; do
+        [ -n "$interface" ] || continue
+        address="$(ethernet_interface_ipv4 "$interface")" || continue
+        printf '%s\n' "$address"
+        return 0
+    done < <(
+        ip -4 route show default 2>/dev/null |
+            awk '{
+                for (i = 1; i <= NF; i++) {
+                    if ($i == "dev") {
+                        print $(i + 1)
+                        break
+                    }
+                }
+            }'
+    )
+    for interface_path in "$net_root"/*; do
+        [ -e "$interface_path/type" ] || continue
+        interface="${interface_path##*/}"
+        address="$(ethernet_interface_ipv4 "$interface")" || continue
+        printf '%s\n' "$address"
+        return 0
+    done
+    return 1
 }
 
 install_services() {
