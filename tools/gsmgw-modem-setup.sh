@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Единая настройка модемов EC25: одинакова для modem1 и modem2, идемпотентна.
-# Применяется: GPS не выводится в общий порт, голос через последовательный порт
-# (QPCMV сброшен в 0, драйвер сам включает 1,0), сеть Auto (nwscanmode=0).
+# Применяется: GPS не выводится в общий порт, аудиообработка модема отключена,
+# голос идёт через последовательный порт (QPCMV сброшен в 0, драйвер включает 1,0),
+# сеть Auto (nwscanmode=0).
 # Если Asterisk запущен, команды идут через "quectel cmd", иначе напрямую в AT-порт.
 set -Eeuo pipefail
 
@@ -104,6 +105,10 @@ configure_modem() {
 
     log "$modem: сеть Auto (nwscanmode=0)."
     at "$modem" 'AT+QCFG="nwscanmode",0' >/dev/null || log "$modem: nwscanmode не принят."
+
+    log "$modem: аудиообработка отключена (QAUDMOD=3)."
+    at "$modem" 'AT+QAUDMOD=3' >/dev/null ||
+        die "$modem: режим QAUDMOD=3 не принят."
 
     # Остаток UAC-режима (1,2) заставляет драйвер перейти в NoVoice.
     response="$(at "$modem" 'AT+QPCMV?' || true)"
