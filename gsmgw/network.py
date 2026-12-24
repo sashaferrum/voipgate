@@ -64,32 +64,53 @@ def render_wpa_supplicant_config(ssid: str, password: str) -> str:
     )
 
 
-def render_ethernet_network(wifi_enabled: bool) -> str:
-    if not wifi_enabled:
-        raise ValueError("Переопределение Ethernet нужно только в режиме Wi-Fi.")
+def _validate_dhcp_hostname(hostname: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}\Z", hostname):
+        raise ValueError("Недопустимое имя устройства для DHCP.")
+
+
+def render_ethernet_network(
+    wifi_enabled: bool, hostname: str = "VOIG"
+) -> str:
+    _validate_dhcp_hostname(hostname)
+    routing = (
+        "UseGateway=no\n"
+        "UseRoutes=no\n"
+        "UseDNS=no\n"
+        if wifi_enabled
+        else ""
+    )
+    ipv6_routing = (
+        "UseGateway=no\n"
+        "UseRoutePrefix=no\n"
+        "UseDNS=no\n"
+        if wifi_enabled
+        else ""
+    )
     return (
         "[Match]\n"
         "Type=ether\n"
         "\n"
         "[Network]\n"
         "DHCP=ipv4\n"
-        "IPv6AcceptRA=no\n"
+        f"IPv6AcceptRA={'no' if wifi_enabled else 'yes'}\n"
         "LinkLocalAddressing=ipv6\n"
+        "IPv6PrivacyExtensions=yes\n"
         "\n"
         "[DHCPv4]\n"
         "RouteMetric=50\n"
-        "UseGateway=no\n"
-        "UseRoutes=no\n"
-        "UseDNS=no\n"
+        "SendHostname=yes\n"
+        f"Hostname={hostname}\n"
+        f"{routing}"
         "\n"
         "[IPv6AcceptRA]\n"
-        "UseGateway=no\n"
-        "UseRoutePrefix=no\n"
-        "UseDNS=no\n"
+        "RouteMetric=50\n"
+        f"{ipv6_routing}"
     )
 
 
-def render_wireless_network() -> str:
+def render_wireless_network(hostname: str = "VOIG") -> str:
+    _validate_dhcp_hostname(hostname)
     return (
         "[Match]\n"
         "Type=wlan\n"
@@ -103,6 +124,8 @@ def render_wireless_network() -> str:
         "[DHCPv4]\n"
         "RouteMetric=100\n"
         "UseMTU=true\n"
+        "SendHostname=yes\n"
+        f"Hostname={hostname}_wifi\n"
         "\n"
         "[IPv6AcceptRA]\n"
         "RouteMetric=100\n"

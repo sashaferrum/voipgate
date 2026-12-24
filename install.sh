@@ -157,8 +157,9 @@ prepare_data() {
 stage_1() {
     log "Этап 1/8: проверка системы, hostname, часовой пояс, индексы пакетов."
     local hostname=""
+    local timezone=""
     if command -v python3 >/dev/null 2>&1 && python3 -c 'import yaml' >/dev/null 2>&1; then
-        if ! hostname="$(python3 - "$DATA_DIR/config.yaml" <<'PY'
+        if ! hostname="$(python3 - "$DATA_DIR/config.yaml" hostname <<'PY'
 import sys
 import yaml
 
@@ -178,17 +179,43 @@ PY
 )"; then
             die "Исправьте config.yaml; существующий файл не изменён. Инструкция восстановления — в README."
         fi
+        if ! timezone="$(python3 - "$DATA_DIR/config.yaml" <<'PY'
+import sys
+import yaml
+
+path = sys.argv[1]
+try:
+    with open(path, "r", encoding="utf-8") as stream:
+        value = yaml.safe_load(stream)
+    timezone = value["system"].get("timezone")
+    if timezone is not None and not isinstance(timezone, str):
+        raise ValueError("system.timezone должен быть строкой")
+except (OSError, UnicodeError, yaml.YAMLError, ValueError, TypeError) as exc:
+    raise SystemExit(f"{path}: ошибка конфигурации: {exc}") from exc
+print(timezone or "")
+PY
+)"; then
+            die "Исправьте config.yaml; существующий файл не изменён. Инструкция восстановления — в README."
+        fi
     else
         hostname="$(sed -n 's/^  hostname:[[:space:]]*//p' "$DATA_DIR/config.yaml" |
             tr -d '"'\'' ' | head -n 1)"
+        timezone="$(sed -n 's/^  timezone:[[:space:]]*//p' "$DATA_DIR/config.yaml" |
+            tr -d '"'\'' ' | head -n 1)"
     fi
-    [[ "$hostname" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$ ]] ||
+    [[ "$hostname" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,57}$ ]] ||
         die "Не найден или недопустим system.hostname в $DATA_DIR/config.yaml. Существующий файл не изменён; см. README."
     if [ "$(hostname)" != "$hostname" ]; then
         hostnamectl set-hostname "$hostname"
     fi
-    if [ -n "${TZ:-}" ]; then
-        timedatectl set-timezone "$TZ"
+    if [ -z "$timezone" ] && [ -n "${TZ:-}" ]; then
+        timezone="$TZ"
+    fi
+    if [ -n "$timezone" ]; then
+        [[ "$timezone" =~ ^[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*$ &&
+            "$timezone" != *".."* ]] ||
+            die "Недопустим system.timezone в $DATA_DIR/config.yaml. Существующий файл не изменён; см. README."
+        timedatectl set-timezone "$timezone"
     fi
     export DEBIAN_FRONTEND=noninteractive
     apt-get update

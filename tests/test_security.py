@@ -31,6 +31,69 @@ def test_restart_asterisk_helper_waits_for_systemd(monkeypatch):
     assert calls == [["systemctl", "restart", "asterisk.service"]]
 
 
+def test_system_settings_helper_applies_hostname_and_timezone(monkeypatch):
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        if args == ["hostnamectl", "--static"]:
+            return SimpleNamespace(stdout="old-name\n")
+        if args == ["timedatectl", "show", "--property=Timezone", "--value"]:
+            return SimpleNamespace(stdout="Etc/UTC\n")
+        return SimpleNamespace(stdout="")
+
+    monkeypatch.setattr(security_control, "run", run)
+
+    result = security_control.handle(
+        {
+            "action": "system-settings",
+            "hostname": "VOIG",
+            "timezone": "Europe/Moscow",
+        }
+    )
+
+    assert result == {"hostname": "old-name", "timezone": "Etc/UTC"}
+    assert ["hostnamectl", "set-hostname", "VOIG"] in calls
+    assert ["timedatectl", "set-timezone", "Europe/Moscow"] in calls
+
+
+def test_system_settings_helper_restores_hostname_on_timezone_error(monkeypatch):
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        if args == ["hostnamectl", "--static"]:
+            return SimpleNamespace(stdout="old-name\n")
+        if args == ["timedatectl", "show", "--property=Timezone", "--value"]:
+            return SimpleNamespace(stdout="Etc/UTC\n")
+        if args == ["timedatectl", "set-timezone", "invalid"]:
+            raise RuntimeError("invalid timezone")
+        return SimpleNamespace(stdout="")
+
+    monkeypatch.setattr(security_control, "run", run)
+
+    with pytest.raises(RuntimeError, match="invalid timezone"):
+        security_control.handle(
+            {
+                "action": "system-settings",
+                "hostname": "VOIG",
+                "timezone": "invalid",
+            }
+        )
+
+    assert calls[-1] == ["hostnamectl", "set-hostname", "old-name"]
+
+
+def test_os_update_helper_starts_nonblocking_service(monkeypatch):
+    calls = []
+    monkeypatch.setattr(security_control, "run", lambda args: calls.append(args))
+
+    assert security_control.handle({"action": "os-update"}) == {}
+    assert calls == [[
+        "systemctl", "start", "--no-block", "gsmgw-os-update.service",
+    ]]
+
+
 def test_update_helper_checks_source_before_starting_service(monkeypatch):
     calls = []
     def run(args):

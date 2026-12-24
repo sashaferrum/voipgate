@@ -68,6 +68,24 @@ def test_watchdog_thresholds_must_be_positive():
         validate_config(config)
 
 
+@pytest.mark.parametrize("hostname", ["", "-gateway", "bad/name", "a" * 59])
+def test_system_hostname_rejects_invalid_values(hostname):
+    config = load_config(ROOT / "config.yaml")
+    config["system"]["hostname"] = hostname
+
+    with pytest.raises(ConfigError, match="system.hostname"):
+        validate_config(config)
+
+
+@pytest.mark.parametrize("timezone", ["", "../UTC", "Europe//Moscow", "a" * 101])
+def test_system_timezone_rejects_invalid_values(timezone):
+    config = load_config(ROOT / "config.yaml")
+    config["system"]["timezone"] = timezone
+
+    with pytest.raises(ConfigError, match="system.timezone"):
+        validate_config(config)
+
+
 def test_virtual_number_defaults_are_disabled_and_configurable():
     config = load_config(ROOT / "config.yaml")
 

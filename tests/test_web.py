@@ -497,6 +497,45 @@ def test_shutdown_requires_confirmation_and_uses_privileged_helper(tmp_path, mon
     assert calls == [{"action": "shutdown"}]
 
 
+def test_system_settings_save_hostname_timezone_and_network_apply(tmp_path, monkeypatch):
+    app, client, config_path, _ = _client(tmp_path)
+    gateway = app.extensions["gsmgw_gateway"]
+    calls = []
+
+    def control(payload):
+        calls.append(payload)
+        if payload["action"] == "system-settings":
+            return {"hostname": "VOIG", "timezone": "Europe/Moscow"}
+        return {"configured": False}
+
+    monkeypatch.setattr(gateway, "security_control", control)
+    page = client.get("/system").get_data(as_text=True)
+    assert 'name="hostname"' in page
+    assert 'name="timezone"' in page
+    assert "VOIG_wifi" in page
+
+    response = client.post(
+        "/system",
+        data={
+            "csrf_token": _csrf(client, "/system"),
+            "action": "system-settings",
+            "hostname": "OfficeGateway",
+            "timezone": "Europe/Samara",
+        },
+    )
+
+    assert response.status_code == 302
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    assert config["system"]["hostname"] == "OfficeGateway"
+    assert config["system"]["timezone"] == "Europe/Samara"
+    assert calls[-1] == {
+        "action": "system-settings",
+        "hostname": "OfficeGateway",
+        "timezone": "Europe/Samara",
+    }
+    assert (tmp_path / "run" / "network-apply.request").exists()
+
+
 def test_system_page_places_flush_button_in_ram_logs_card(tmp_path):
     _, client, _, _ = _client(tmp_path)
     page = client.get("/system").get_data(as_text=True)
@@ -574,6 +613,30 @@ def test_reboot_reports_helper_errors(tmp_path, monkeypatch):
         "confirm_reboot": "REBOOT",
     }, follow_redirects=True)
     assert "Перезагрузка отклонена." in response.get_data(as_text=True)
+
+
+def test_os_update_button_uses_privileged_helper_and_is_red(tmp_path, monkeypatch):
+    app, client, _, _ = _client(tmp_path)
+    calls = []
+
+    def control(payload):
+        if payload["action"] == "update-status":
+            return {"configured": False}
+        calls.append(payload)
+        return {}
+
+    monkeypatch.setattr(app.extensions["gsmgw_gateway"], "security_control", control)
+    page = client.get("/system").get_data(as_text=True)
+    assert '<button class="danger" type="submit">Обновить ОС</button>' in page
+    response = client.post(
+        "/system",
+        data={"csrf_token": _csrf(client, "/system"), "action": "os-update"},
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    assert "Обновление ОС и пакетов запущено." in response.get_data(as_text=True)
+    assert calls == [{"action": "os-update"}]
 
 
 def test_update_button_starts_and_confirms_through_privileged_helper(tmp_path, monkeypatch):

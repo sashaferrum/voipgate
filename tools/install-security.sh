@@ -70,11 +70,13 @@ done
 for file in gsmgw-jails.local gsmgw-tls.conf gsmgw-fail2ban.local \
     gsmgw-fail2ban-service.conf gsmgw-fail2ban-retention.local \
     gsmgw-firewall.service gsmgw-firewall.timer gsmgw-firewall.path \
-    gsmgw-security-control.socket gsmgw-security-control@.service; do
+    gsmgw-security-control.socket gsmgw-security-control@.service \
+    gsmgw-os-update.service; do
     install_if_changed "$SOURCE_ROOT/systemd/$file" "/opt/gsmgw/systemd/$file"
 done
 for unit in gsmgw-firewall.service gsmgw-firewall.timer gsmgw-firewall.path \
-    gsmgw-security-control.socket gsmgw-security-control@.service; do
+    gsmgw-security-control.socket gsmgw-security-control@.service \
+    gsmgw-os-update.service; do
     install_if_changed "$SOURCE_ROOT/systemd/$unit" "/etc/systemd/system/$unit"
 done
 

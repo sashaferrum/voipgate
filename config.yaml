@@ -1,7 +1,8 @@
 schema_version: 1
 
 system:
-  hostname: gsmgw
+  hostname: VOIG
+  timezone: Europe/Moscow
   web:
     host: 0.0.0.0
     port: 8080

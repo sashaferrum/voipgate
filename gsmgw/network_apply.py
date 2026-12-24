@@ -80,7 +80,7 @@ def _write_atomic(path: Path, contents: bytes, mode: int) -> None:
         raise
 
 
-def _load_settings() -> tuple[bool, str | None]:
+def _load_settings() -> tuple[bool, str | None, str]:
     try:
         config = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
@@ -88,8 +88,13 @@ def _load_settings() -> tuple[bool, str | None]:
     if not isinstance(config, dict):
         raise RuntimeError("Конфигурация сети должна быть YAML-объектом.")
     validate_config(config)
-    network = config.get("system", {}).get("network", {})
-    return bool(network.get("wifi_enabled", False)), network.get("wifi_ssid")
+    system = config.get("system", {})
+    network = system.get("network", {})
+    return (
+        bool(network.get("wifi_enabled", False)),
+        network.get("wifi_ssid"),
+        system.get("hostname", "VOIG"),
+    )
 
 
 def _wifi_interfaces() -> list[str]:
@@ -111,21 +116,20 @@ def _ethernet_interfaces() -> list[str]:
     return sorted(interfaces)
 
 
-def _write_network_files(wifi_enabled: bool) -> None:
-    if not wifi_enabled:
-        ETHERNET_CONFIG.unlink(missing_ok=True)
-        WIRELESS_CONFIG.unlink(missing_ok=True)
-        return
+def _write_network_files(wifi_enabled: bool, hostname: str) -> None:
     _write_atomic(
         ETHERNET_CONFIG,
-        render_ethernet_network(True).encode("ascii"),
+        render_ethernet_network(wifi_enabled, hostname).encode("ascii"),
         0o644,
     )
-    _write_atomic(
-        WIRELESS_CONFIG,
-        render_wireless_network().encode("ascii"),
-        0o644,
-    )
+    if wifi_enabled:
+        _write_atomic(
+            WIRELESS_CONFIG,
+            render_wireless_network(hostname).encode("ascii"),
+            0o644,
+        )
+    else:
+        WIRELESS_CONFIG.unlink(missing_ok=True)
 
 
 def _read_wifi_password() -> str | None:
@@ -230,8 +234,7 @@ def _remove_wifi_profiles() -> None:
 
 
 def _apply() -> None:
-    wifi_enabled, ssid = _load_settings()
-    old_files_present = ETHERNET_CONFIG.exists() or WIRELESS_CONFIG.exists()
+    wifi_enabled, ssid, hostname = _load_settings()
     interfaces = _wifi_interfaces()
     ethernet = _ethernet_interfaces()
 
@@ -239,9 +242,8 @@ def _apply() -> None:
         _remove_wifi_profiles()
         if interfaces:
             _supplicant_action(interfaces[0], "stop")
-        _write_network_files(False)
-        if old_files_present:
-            _reconfigure_links(ethernet + interfaces)
+        _write_network_files(False, hostname)
+        _reconfigure_links(ethernet + interfaces)
         _write_status(
             wifi_enabled=False,
             ssid=ssid,
@@ -250,7 +252,7 @@ def _apply() -> None:
         )
         return
 
-    _write_network_files(True)
+    _write_network_files(True, hostname)
     try:
         _reconfigure_links(ethernet + interfaces)
         if not interfaces:
@@ -292,19 +294,19 @@ def _apply() -> None:
 
 
 def _prepare() -> None:
-    wifi_enabled, ssid = _load_settings()
+    wifi_enabled, ssid, hostname = _load_settings()
     if not wifi_enabled:
-        _write_network_files(False)
+        _write_network_files(False, hostname)
         _remove_wifi_profiles()
         _write_status(
             wifi_enabled=False,
             ssid=ssid,
             state="wired",
-            message="Wi-Fi выключен; проводная конфигурация не изменена.",
+            message="Wi-Fi выключен; используется проводное подключение.",
         )
         return
 
-    _write_network_files(True)
+    _write_network_files(True, hostname)
     interfaces = _wifi_interfaces()
     password = _read_wifi_password()
     if interfaces and password is not None and ssid:

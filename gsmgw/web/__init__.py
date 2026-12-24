@@ -15,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from zoneinfo import available_timezones
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
@@ -953,6 +954,15 @@ def create_app(
                         rtp_end=int(request.form.get("rtp_end", "")),
                     )
                     handle_save(config, gateway_service.load_passwords())
+                elif action == "system-settings":
+                    system = config.setdefault("system", {})
+                    system["hostname"] = request.form.get("hostname", "").strip()
+                    system["timezone"] = request.form.get("timezone", "").strip()
+                    gateway_service.save_system_settings(config)
+                    flash(
+                        "Имя устройства и часовой пояс сохранены и применены.",
+                        "success",
+                    )
                 elif action == "wifi":
                     wifi_enabled = request.form.get("wifi_enabled") == "yes"
                     wifi_ssid = request.form.get("wifi_ssid", "")
@@ -1028,6 +1038,13 @@ def create_app(
                 elif action == "update-confirm":
                     gateway_service.security_control({"action": "update-confirm"})
                     flash("Обновление подтверждено.", "success")
+                elif action == "os-update":
+                    gateway_service.security_control({"action": "os-update"})
+                    flash(
+                        "Обновление ОС и пакетов запущено. Операция может занять "
+                        "несколько минут; её ход доступен в журнале службы.",
+                        "success",
+                    )
                 else:
                     raise GatewayError("Неизвестная операция.")
             except (
@@ -1048,6 +1065,14 @@ def create_app(
         return render_template(
             "system.html",
             config=config,
+            timezones=sorted(
+                available_timezones()
+                | {
+                    config.get("system", {}).get(
+                        "timezone", "Europe/Moscow"
+                    )
+                }
+            ),
             logs=gateway_service.recent_logs(),
             network_state=gateway_service.network_state(),
             update_state=update_state,

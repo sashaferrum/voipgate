@@ -2,6 +2,24 @@
 {% block title %}Система · GSM-VoIP шлюз{% endblock %}
 {% block content %}
 <h1>Система</h1>
+{% set system = config.get("system", {}) %}
+<section class="card">
+  <h2>Имя и время</h2>
+  <p>В роутере проводной интерфейс отображается с указанным именем, а беспроводной — с суффиксом <code>_wifi</code>. Например: <code>VOIG</code> и <code>VOIG_wifi</code>.</p>
+  <form method="post" class="grid form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="system-settings">
+    <label>Имя устройства<input name="hostname" maxlength="58" pattern="[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?" value="{{ system.get('hostname', 'VOIG') }}" required></label>
+    <label>Часовой пояс
+      <select name="timezone" required>
+        {% for timezone in timezones %}
+          <option value="{{ timezone }}"{% if timezone == system.get('timezone', 'Europe/Moscow') %} selected{% endif %}>{{ timezone }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Сохранить системные настройки</button>
+  </form>
+</section>
 <section class="card">
   <h2>SIP</h2>
   <p>При изменении TLS-порта Asterisk перезапускается, текущие звонки прерываются.</p>
@@ -89,6 +107,12 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="update">
       <button type="submit" {% if not update_state.get("configured") or update_state.get("running") or update_state.get("pending") %}disabled{% endif %}>Обновить ПО</button>
+    </form>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="os-update">
+      <p>Обновляет операционную систему и установленные пакеты Debian через APT.</p>
+      <button class="danger" type="submit">Обновить ОС</button>
     </form>
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

@@ -11,7 +11,9 @@ log() { :; }
 (
     DATA_DIR="$tmp"
     log() { echo "$*"; }
-    hostname() { echo gsmgw; }
+    hostname() { echo VOIG; }
+    hostnamectl() { :; }
+    timedatectl() { :; }
     apt-get() { :; }
     cp "$root/config.yaml" "$DATA_DIR/config.yaml"
     stage_1

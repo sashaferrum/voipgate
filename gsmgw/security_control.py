@@ -18,6 +18,8 @@ JAIL_FILE = Path("/etc/fail2ban/jail.d/99-zz-gsmgw-ui.local")
 BASE_JAIL_FILE = Path("/etc/fail2ban/jail.d/99-gsmgw.local")
 JAILS = ("sshd", "asterisk", "gsmgw-tls")
 LIMITS = {"maxretry": (1, 100), "findtime": (60, 86400), "bantime": (60, 604800)}
+HOSTNAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\Z")
+TIMEZONE = re.compile(r"[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*\Z")
 
 
 def run(args: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -118,6 +120,9 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
     if action == "update-confirm":
         run(["/usr/bin/python3", "/usr/local/libexec/gsmgw-updater.py", "confirm"])
         return {}
+    if action == "os-update":
+        run(["systemctl", "start", "--no-block", "gsmgw-os-update.service"])
+        return {}
     if action == "shutdown":
         run(["systemctl", "poweroff", "--no-block"])
         return {}
@@ -127,6 +132,46 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
     if action == "restart-asterisk":
         run(["systemctl", "restart", "asterisk.service"])
         return {}
+    if action == "system-settings":
+        hostname = request.get("hostname")
+        timezone = request.get("timezone")
+        if (
+            not isinstance(hostname, str)
+            or len(hostname) > 58
+            or not HOSTNAME.fullmatch(hostname)
+            or ".." in hostname
+        ):
+            raise ValueError("Недопустимое имя устройства.")
+        if (
+            not isinstance(timezone, str)
+            or len(timezone) > 100
+            or not TIMEZONE.fullmatch(timezone)
+            or ".." in timezone
+        ):
+            raise ValueError("Недопустимый часовой пояс.")
+        old_hostname = run(["hostnamectl", "--static"]).stdout.strip()
+        old_timezone = run(
+            ["timedatectl", "show", "--property=Timezone", "--value"]
+        ).stdout.strip()
+        hostname_changed = False
+        try:
+            if old_hostname != hostname:
+                run(["hostnamectl", "set-hostname", hostname])
+                hostname_changed = True
+            if old_timezone != timezone:
+                run(["timedatectl", "set-timezone", timezone])
+        except (RuntimeError, OSError) as exc:
+            rollback_errors = []
+            if hostname_changed:
+                try:
+                    run(["hostnamectl", "set-hostname", old_hostname])
+                except RuntimeError as rollback_exc:
+                    rollback_errors.append(str(rollback_exc))
+            message = f"Не удалось применить системные настройки: {exc}"
+            if rollback_errors:
+                message += "; ошибка отката имени: " + "; ".join(rollback_errors)
+            raise RuntimeError(message) from exc
+        return {"hostname": old_hostname, "timezone": old_timezone}
     if action == "status":
         ufw = run(["ufw", "status"]).stdout
         if "Status: active" in ufw:

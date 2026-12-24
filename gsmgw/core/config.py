@@ -97,6 +97,31 @@ def _boolean(value: Any, path: str) -> None:
         raise ConfigError(f"{path}: ожидалось логическое значение")
 
 
+def _hostname(value: Any, path: str) -> None:
+    if (
+        not isinstance(value, str)
+        or len(value) > 58
+        or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?", value)
+        or ".." in value
+    ):
+        raise ConfigError(
+            f"{path}: ожидалось имя длиной до 58 символов из латинских букв, "
+            "цифр, точек и дефисов"
+        )
+
+
+def _timezone(value: Any, path: str) -> None:
+    if (
+        not isinstance(value, str)
+        or len(value) > 100
+        or not re.fullmatch(
+            r"[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*", value
+        )
+        or ".." in value
+    ):
+        raise ConfigError(f"{path}: ожидался идентификатор часового пояса IANA")
+
+
 def _yaml_file(path: str | Path) -> dict[str, Any]:
     try:
         with Path(path).open(encoding="utf-8") as stream:
@@ -165,8 +190,15 @@ def validate_config(data: dict[str, Any]) -> None:
     _integer(data["schema_version"], "schema_version", 1, 1)
 
     system = _mapping(data["system"], "system")
-    _keys(system, "system", {"hostname", "web"}, {"network", "watchdog"})
-    _string(system["hostname"], "system.hostname")
+    _keys(
+        system,
+        "system",
+        {"hostname", "web"},
+        {"network", "watchdog", "timezone"},
+    )
+    _hostname(system["hostname"], "system.hostname")
+    if "timezone" in system:
+        _timezone(system["timezone"], "system.timezone")
     web = _mapping(system["web"], "system.web")
     _keys(web, "system.web", {"host", "port"})
     _string(web["host"], "system.web.host")

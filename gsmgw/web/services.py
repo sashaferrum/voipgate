@@ -839,6 +839,76 @@ class Gateway:
                     ) from exc
                 raise GatewayError(f"Не удалось сохранить Wi-Fi-настройки: {exc}") from exc
 
+    def save_system_settings(self, config: dict[str, Any]) -> None:
+        validate_config(config)
+        system = config["system"]
+        if "timezone" not in system:
+            raise GatewayError("Укажите часовой пояс.")
+        with self._save_lock:
+            old_config_data = self._read_optional(self.config_path)
+            old_config = (
+                yaml.safe_load(old_config_data)
+                if old_config_data is not None
+                else None
+            )
+            old_system = old_config.get("system") if isinstance(old_config, dict) else None
+            config_written = False
+            applied: dict[str, Any] | None = None
+            try:
+                if old_config_data is not None:
+                    backup = self.config_path.with_name(
+                        f"config.yaml.{datetime.now().strftime('%Y%m%dT%H%M%S%f')}.bak"
+                    )
+                    self._atomic_write(backup, old_config_data, 0o600)
+                self._atomic_write(
+                    self.config_path,
+                    yaml.safe_dump(
+                        config, allow_unicode=True, sort_keys=False
+                    ).encode("utf-8"),
+                    0o640,
+                )
+                config_written = True
+                applied = self.security_control(
+                    {
+                        "action": "system-settings",
+                        "hostname": system["hostname"],
+                        "timezone": system["timezone"],
+                    }
+                )
+                self.request_network_apply()
+                self._prune_backups()
+            except (OSError, GatewayError, yaml.YAMLError) as exc:
+                rollback_errors = []
+                if applied is not None:
+                    old_timezone = applied.get("timezone")
+                    old_hostname = applied.get("hostname")
+                    if (
+                        not isinstance(old_hostname, str)
+                        or not isinstance(old_timezone, str)
+                    ) and isinstance(old_system, dict):
+                        old_timezone = old_system.get("timezone")
+                        old_hostname = old_system.get("hostname")
+                    if isinstance(old_hostname, str) and isinstance(old_timezone, str):
+                        try:
+                            self.security_control(
+                                {
+                                    "action": "system-settings",
+                                    "hostname": old_hostname,
+                                    "timezone": old_timezone,
+                                }
+                            )
+                        except GatewayError as rollback_exc:
+                            rollback_errors.append(str(rollback_exc))
+                if config_written:
+                    try:
+                        self._restore_optional(self.config_path, old_config_data)
+                    except OSError as rollback_exc:
+                        rollback_errors.append(str(rollback_exc))
+                message = f"Не удалось применить системные настройки: {exc}"
+                if rollback_errors:
+                    message += "; ошибки отката: " + "; ".join(rollback_errors)
+                raise GatewayError(message) from exc
+
     def request_network_apply(self) -> None:
         request_path = self.runtime_dir / "network-apply.request"
         request_path.parent.mkdir(parents=True, exist_ok=True)

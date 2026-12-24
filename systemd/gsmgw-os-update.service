@@ -1,0 +1,12 @@
+[Unit]
+Description=Update GSM gateway operating system packages
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=DEBIAN_FRONTEND=noninteractive
+Environment=APT_LISTCHANGES_FRONTEND=none
+ExecStart=/usr/bin/apt-get update
+ExecStart=/usr/bin/apt-get --yes --with-new-pkgs upgrade
+TimeoutStartSec=3600

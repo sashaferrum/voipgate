@@ -35,8 +35,8 @@ def test_enabled_wifi_requires_ssid():
 
 
 def test_wifi_networking_disables_ethernet_gateway_and_external_routes():
-    wired = render_ethernet_network(True)
-    wireless = render_wireless_network()
+    wired = render_ethernet_network(True, "OfficeGateway")
+    wireless = render_wireless_network("OfficeGateway")
 
     assert "DHCP=ipv4" in wired
     assert "IPv6AcceptRA=no" in wired
@@ -45,10 +45,21 @@ def test_wifi_networking_disables_ethernet_gateway_and_external_routes():
     assert "UseDNS=no" in wired
     assert "[DHCPv6]" not in wired
     assert "Type=wlan" in wireless
+    assert "Hostname=OfficeGateway" in wired
+    assert "Hostname=OfficeGateway_wifi" in wireless
     assert "DHCP=yes" in wireless
     assert "[DHCPv4]" in wireless
     assert "[DHCP]\n" not in wireless
     assert "RouteMetric=100" in wireless
+
+
+def test_wired_networking_uses_local_hostname_and_normal_routes():
+    wired = render_ethernet_network(False, "VOIG")
+
+    assert "Hostname=VOIG" in wired
+    assert "DHCP=ipv4" in wired
+    assert "IPv6AcceptRA=yes" in wired
+    assert "UseGateway=no" not in wired
 
 
 def test_wpa_profile_encodes_ssid_and_escapes_password():
@@ -154,3 +165,30 @@ def test_prepare_writes_wifi_profile_before_networkd_start(tmp_path, monkeypatch
     assert 'psk="valid-password"' in profile
     assert (networkd / "00-gsmgw-ethernet.network").is_file()
     assert (networkd / "00-gsmgw-wireless.network").is_file()
+
+
+def test_prepare_writes_wired_hostname_when_wifi_is_disabled(tmp_path, monkeypatch):
+    config_path = tmp_path / "data" / "config.yaml"
+    config_path.parent.mkdir()
+    config = deepcopy(load_config(ROOT / "config.yaml"))
+    config["system"]["hostname"] = "OfficeGateway"
+    config_path.write_text(
+        yaml.safe_dump(config, allow_unicode=True), encoding="utf-8"
+    )
+    networkd = tmp_path / "network"
+    monkeypatch.setattr(network_apply, "CONFIG_PATH", config_path)
+    monkeypatch.setattr(network_apply, "RUNTIME_DIR", tmp_path / "run")
+    monkeypatch.setattr(network_apply, "NETWORKD_DIR", networkd)
+    monkeypatch.setattr(
+        network_apply, "ETHERNET_CONFIG", networkd / "00-gsmgw-ethernet.network"
+    )
+    monkeypatch.setattr(
+        network_apply, "WIRELESS_CONFIG", networkd / "00-gsmgw-wireless.network"
+    )
+    monkeypatch.setattr(network_apply, "_write_status", lambda **kwargs: None)
+
+    network_apply._prepare()
+
+    ethernet = (networkd / "00-gsmgw-ethernet.network").read_text(encoding="ascii")
+    assert "Hostname=OfficeGateway" in ethernet
+    assert not (networkd / "00-gsmgw-wireless.network").exists()
